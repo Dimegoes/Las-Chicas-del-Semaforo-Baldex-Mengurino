@@ -1,4 +1,4 @@
-"""Revision humana y calculo de UFC de un analisis. Los centros van en pixeles de la foto original."""
+"""Revision de especialista y calculo de UFC de un analisis. Los centros van en pixeles de la foto original."""
 from typing import Literal
 from pydantic import BaseModel,Field,model_validator,field_validator
 
@@ -21,12 +21,19 @@ class SampleInfo(BaseModel):
         return value.strip() if isinstance(value,str) else value
 
 class Review(BaseModel):
+    """Revision de especialista: colonias que el especialista considera reales. Es una auditoria del conteo de la IA,
+    no lo reemplaza: el conteo oficial y el UFC siguen siendo los de la IA."""
     centers:list[Point]=Field(max_length=10000)
+    reviewer:str=Field(min_length=1,max_length=80)
     note:str=Field(default='',max_length=2000)
-    sample:SampleInfo
+
+    @field_validator('reviewer',mode='before')
+    @classmethod
+    def trim_reviewer(cls,value):
+        return value.strip() if isinstance(value,str) else value
 
 class PlateUfc(BaseModel):
-    """Datos de la placa analizada. El conteo no viaja aqui: el servidor usa la revision guardada o, si no hay, el conteo automatico."""
+    """Datos de la placa analizada. El conteo no viaja aqui: el servidor usa siempre el conteo de la IA."""
     exponent:int=Field(ge=0,le=12)  # la placa corresponde a la dilucion 10^-exponent
     volume_ml:float=Field(gt=0,le=10,allow_inf_nan=False)
     unit:Literal['mL','g']='mL'

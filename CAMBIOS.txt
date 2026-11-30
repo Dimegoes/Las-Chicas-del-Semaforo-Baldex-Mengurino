@@ -1,0 +1,148 @@
+CAMBIOS - rama feat/ia-oficial-auditoria (30/11/2026)
+=====================================================
+Base: ultima version de Baldex, commit afb552c (interfaz NawIA, datos de muestra obligatorios,
+IDs A0001 y colonias dibujadas con radio). Ver "TERCERA RONDA" para como se integraron.
+Motivo: critica del profesor -> "que el usuario quite o agregue colonias le quita peso a la IA y
+permite manipular datos". Respuesta: la IA es el resultado oficial; la persona solo audita.
+
+1. CONTEO DE LA IA = RESULTADO OFICIAL
+   - El UFC se calcula SIEMPRE con el conteo de la IA (count_source = "ia"). Antes usaba el conteo
+     revisado si existia.
+   - En la pantalla de resultado, las marcas de la IA se ven en solo lectura con el aviso
+     "Resultado oficial de la IA: no se puede modificar".
+   - ufc.json guarda al lado, solo como referencia, specialist_count y specialist_difference.
+
+2. REVISION DE ESPECIALISTA (AUDITORIA) EN LUGAR DE "CORREGIR"
+   - Panel aparte "Revision de especialista". Para registrar una revision hay que escribir la
+     CLAVE DE ESPECIALISTA, distinta de la clave del link y que no va en el QR.
+   - La revision se guarda con nombre del revisor, fecha, colonias anadidas y quitadas frente a la
+     IA, y una observacion. Se muestra como "IA: 42 · Especialista: 43 · Diferencia: +1".
+   - Las revisiones se ACUMULAN en revisiones.jsonl (una por linea, nunca se sobrescriben).
+     revision.json repite la ultima.
+   - Ya no se guarda una revision automatica al guardar el UFC: "revisado" significa que un
+     especialista reviso de verdad.
+
+3. INTEGRIDAD (huellas SHA-256)
+   - Al analizar se crea integridad.json con las huellas de foto_original.jpg y foto_resultado.json.
+   - El historial y el CSV marcan "ok", "modificado" (alguien edito esos archivos despues) o
+     "sin_sello" (analisis anteriores a este cambio).
+   - Limite: detecta ediciones simples. Quien tenga acceso al disco podria recalcular las huellas;
+     para algo mas fuerte habria que enviarlas fuera del servidor.
+
+4. DATOS DE MUESTRA
+   - Codigo y tipo de muestra siguen obligatorios, ahora solo al guardar el UFC. La revision de
+     especialista pide solo el nombre del revisor.
+   - Placa B duplicada: Baldex la quito de la pantalla. La API todavia la acepta; si alguien la envia,
+     queda marcada como conteo manual y sale en el Excel/CSV (placa_duplicada_manual).
+
+5. CSV DEL HISTORIAL (columnas nuevas o renombradas)
+   colonias_ia, colonias_especialista, diferencia_especialista, revisiones_especialista,
+   revisado_por, colonias_usadas_ufc, origen_conteo_ufc, placa_duplicada_manual, integridad.
+   Se quitaron colonias_automatico y colonias_revisado (reemplazadas por las de arriba).
+
+6. API
+   - POST /results/{id}/review: cuerpo {centers, reviewer, note}; exige el encabezado
+     X-Clave-Especialista si el servidor tiene CLAVE_ESPECIALISTA (si falta o es incorrecta: 403).
+   - GET /specialist: comprueba la clave de especialista (200/403).
+   - GET /health: nuevo campo specialist_key_required.
+   - Nuevos archivos descargables: revisiones.jsonl, integridad.json.
+
+7. LANZADOR (Windows)
+   - Genera runtime/clave_especialista.txt y la muestra en la ventana del servidor, aparte del link.
+     --nueva-clave renueva las dos claves.
+
+8. DESPLIEGUE EN AWS (carpeta deploy/aws, ver deploy/aws/LEEME.txt)
+   - desplegar.ps1 / eliminar.ps1: crean y borran todo con el AWS CLI (EC2 m7i-flex.large,
+     Ubuntu 24.04, IP elastica, HTTPS con Caddy en <ip>.sslip.io).
+   - user-data.sh + instalar_servidor.sh: instalan la IA en CPU y dejan los servicios systemd.
+
+SEGUNDA RONDA (30/11/2026, tras probar la app)
+----------------------------------------------
+9. AVISO AL ACTIVAR LA EDICION
+   - Al entrar con la clave de especialista aparece un aviso (toast con el estilo de la app, 8 s):
+     "Edicion de especialista activada. Realiza en la placa los ajustes que consideres necesarios
+     y, de preferencia, deja un comentario antes de guardar". La pantalla baja sola hasta la placa.
+   - Al guardar tambien sale un aviso: "Revision n.o X guardada".
+
+10. COMENTARIO SUGERIDO ANTES DE GUARDAR
+   - Campo "Comentario del especialista (recomendado)" con un ejemplo.
+   - Si se pulsa Guardar sin comentario, la app lo pide una vez (enfoca el campo y explica por que)
+     y el boton cambia a "Guardar sin comentario". No es obligatorio.
+
+11. HISTORIAL DE CAMBIOS DE CADA PLACA ("NADA SE BORRA")
+   - Nuevo archivo por placa: cambios.jsonl, que solo se agrega. Registra:
+       analisis de la IA (con sus huellas), datos de muestra (valor anterior -> nuevo),
+       cada calculo de UFC y cada revision de especialista, con fecha y nombre.
+   - Codigo, tipo y observaciones se pueden corregir, pero el cambio queda registrado con lo que
+     decia antes (ej.: codigo "M-1" -> "M-2").
+   - Cadena de huellas: cada linea guarda la huella SHA-256 de la anterior. Si alguien edita o
+     borra una linea, la app muestra "El registro de cambios fue alterado a partir del cambio n.o X"
+     y el historial general marca "Registro de cambios alterado".
+   - Panel "Historial de cambios de esta placa" debajo del resultado (del mas reciente al mas
+     antiguo). Placas anteriores a este cambio: historial reconstruido, marcado "no verificable".
+   - API: GET /results/{id}/cambios. CSV: nueva columna registro_cambios (ok / roto / sin_registro).
+
+12. SEGURIDAD AL DESPLEGAR EN AWS
+   - Disco de la instancia cifrado (EBS, clave administrada por AWS, sin costo extra).
+   - Carpeta de la app solo legible por el usuario del servicio.
+   - Nuevo comando: sudo nawia-nueva-clave-especialista (cambia la clave al instante).
+   - Como se obtiene la clave de especialista: ver deploy/aws/LEEME.txt.
+
+13. DOCUMENTO PARA LA FERIA: docs/ESCALABILIDAD_Y_SEGURIDAD.txt
+   - Que guarda hoy y por que archivos, medidas de seguridad y sus limites, como se obtiene la
+     clave, y el diseno NO implementado para varios laboratorios: roles (administrador general,
+     administrador de laboratorio, especialista, analista, lector), matriz de permisos, cupos de
+     cuentas, servicios de AWS, ruta de migracion y guion de 30 segundos.
+
+TERCERA RONDA (30/11/2026): integracion con lo ultimo de Baldex y Excel
+-----------------------------------------------------------------------
+14. INTEGRACION CON LOS COMMITS 77dc592 Y afb552c DE BALDEX (27/11)
+   - Se conservan de Baldex: IDs secuenciales A0001, A0002... (secuencia.sqlite3), colonias
+     dibujadas con radio ("Anadir colonia" y arrastrar), la tarjeta de UFC simplificada y el inicio
+     sin estado del motor.
+   - Se mantiene lo acordado por la critica del profesor, aunque la version de Baldex volvia a
+     calcular el UFC con el conteo revisado: el UFC usa SIEMPRE el conteo de la IA; la placa de la IA
+     se ve en solo lectura (solo zoom) y "Anadir colonia" / "Deshacer" aparecen solo en la revision
+     de especialista, que se guarda con su propio boton y clave.
+   - La revision de especialista guarda tambien el radio y el tipo de cada marca (cambio de Baldex).
+   - Se adaptaron las pruebas de Baldex a la revision con "reviewer" en vez de "sample".
+
+15. EXPORTAR A EXCEL (.xlsx)
+   - Problema: en Windows con region Peru (es-PE) el separador de lista es ";" y Excel abria el CSV
+     (separado por comas) en UNA sola columna. Se reprodujo en Excel 16 de esta PC.
+   - Solucion: nuevo boton "Exportar Excel" en Historial (GET /history/xlsx). Es un .xlsx real:
+     columnas separadas, numeros como numeros, fechas como fechas (dd/mm/aaaa hh:mm), encabezado
+     verde en negrita, filtros y primera fila congelada. Funciona igual en cualquier region.
+     Sin librerias nuevas: no hay que reinstalar nada.
+   - Los textos van como texto: un codigo como "=CMD()" nunca se ejecuta como formula.
+   - El CSV sigue disponible (enlace pequeno "CSV") para otros programas.
+   - Probado abriendo el archivo con Excel 16 (es-PE): 24 columnas, fechas y numeros reconocidos,
+     filtro y fila congelada activos.
+
+NOTA: README.md y pwa/README.md no se tocaron y todavia describen /review como "correcciones
+manuales" y el UFC "con el conteo revisado si existe". Donde contradigan, manda este archivo.
+
+ANALISIS ANTERIORES
+   Se siguen leyendo. Su revision antigua aparece como "revision de una version anterior" y, si su
+   UFC se calculo con el conteo revisado, el historial lo avisa. Al volver a guardar el UFC se usa
+   el conteo de la IA.
+
+PRUEBAS
+   - Python: 63 pruebas OK (incluye las 5 nuevas de Baldex y 6 nuevas de esta rama: clave de
+     especialista, comparacion con la IA, integridad, cadena de cambios con edicion y borrado
+     detectados, placas antiguas y Excel).
+   - App: 14 pruebas OK. PWA recompilada en procesamiento/web.
+   - Segunda ronda en el navegador: aviso al activar la edicion; pedido de comentario y boton
+     "Guardar sin comentario"; aviso de revision guardada; cambio de codigo M-1 -> M-2 visible en
+     el historial de la placa; al editar a mano cambios.jsonl la app avisa "alterado a partir del
+     cambio n.o 3"; vista de celular sin desbordes.
+   - Rotacion de la clave de especialista probada en seco (sin systemd).
+   - Navegador con el modelo real (RTX 4060): placa de 94 colonias en 3,8 s; clave incorrecta
+     rechazada; revision "+2 anadidas, -1 quitada" guardada como auditoria; UFC 9,4 x 10^3 UFC/mL
+     con el conteo de la IA; historial y CSV con integridad "ok"; vista de celular sin desbordes.
+   - CPU con 2 hilos: misma placa, 94 colonias en 27,9 s.
+   - Linux (contenedor Ubuntu 24.04, 2 CPU, 8 GB): instalar_servidor.sh instala bien (153 s sin
+     descargar modelos); la misma placa da 94 colonias en 48,8 s; 3,7 GB de RAM en uso.
+   - Caddyfile HTTPS (sslip.io) y plan B HTTP validados con "caddy validate".
+   - No probado: crear la instancia real en AWS (no hay credenciales configuradas en esta PC),
+     systemd y el certificado real.

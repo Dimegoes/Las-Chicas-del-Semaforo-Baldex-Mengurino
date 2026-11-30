@@ -24,3 +24,6 @@ procesamiento/resultados/*/*
 
 # Python portable, uv, cloudflared y clave del lanzador (INICIAR.cmd)
 runtime/
+
+# Clave SSH privada que crea deploy/aws/desplegar.ps1
+deploy/aws/*.pem

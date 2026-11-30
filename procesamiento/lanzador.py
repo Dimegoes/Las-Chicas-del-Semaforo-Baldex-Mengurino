@@ -63,12 +63,19 @@ def maybe_install_neural(force,device="auto"):
     except subprocess.CalledProcessError as exc:
         raise SystemExit('No se pudo instalar la IA. Revisa el error anterior y reintenta con INICIAR.cmd --instalar-ia') from exc
 
-def access_key(renew):
-    path=RT/'clave.txt'
+def stored_key(name,renew,length=9):
+    """Clave aleatoria guardada en runtime/; --nueva-clave la reemplaza e invalida la anterior."""
+    path=RT/name
     if path.is_file() and not renew:return path.read_text(encoding='utf-8').strip()
-    key=secrets.token_urlsafe(9)
+    key=secrets.token_urlsafe(length)
     path.write_text(key,encoding='utf-8')
     return key
+
+def access_key(renew):return stored_key('clave.txt',renew)
+
+def specialist_key(renew):
+    """Segunda clave, solo para quien hace la revision de especialista. No va en el link ni en el QR."""
+    return stored_key('clave_especialista.txt',renew,6)
 
 def free_port(start):
     for port in range(start,start+20):
@@ -155,10 +162,11 @@ def main():
     if not neural:raise SystemExit('Instalacion IA incompleta. Ejecuta INICIAR.cmd --instalar-ia')
     python=neural
     key=access_key(args.nueva_clave)
+    expert=specialist_key(args.nueva_clave)
     port=free_port(args.puerto)
     if port!=args.puerto:say(f'El puerto {args.puerto} esta ocupado; se usa el {port}.')
 
-    env=dict(os.environ,CLAVE_ACCESO=key,PYTHONUTF8='1')
+    env=dict(os.environ,CLAVE_ACCESO=key,CLAVE_ESPECIALISTA=expert,PYTHONUTF8='1')
     env['IA_DEVICE']=args.device
     if neural and args.device=='cpu':say('IA en CPU: el analisis puede tardar varios minutos; espera a que termine.')
     say('\nIniciando el servidor'+(' y cargando el modelo IA (puede tardar varios minutos)...' if neural else '...'))
@@ -186,7 +194,9 @@ def main():
         show_qr(public or lan or local)
         if public:say('  El link publico puede tardar unos segundos en responder la primera vez.')
         elif WIN:say('  Si Windows pregunta por el firewall, permite "redes privadas" para que entren los celulares.')
-        say('  No compartas la clave del link fuera del grupo. Para cerrar: Ctrl+C o cierra esta ventana.\n')
+        say(f'\n  Clave de especialista: {expert}')
+        say('  Solo para quien registra revisiones de especialista. No esta en el link ni en el QR.')
+        say('  No compartas las claves fuera del grupo. Para cerrar: Ctrl+C o cierra esta ventana.\n')
         if not args.sin_navegador:webbrowser.open(local)
         code=server.wait()
         # Nothing stops the server except Ctrl+C, handled below: it crashed, and the window must stay open to read why.

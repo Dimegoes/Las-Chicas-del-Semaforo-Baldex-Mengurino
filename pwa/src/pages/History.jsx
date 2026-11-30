@@ -5,18 +5,23 @@ import { Icon } from '../icons.jsx'
 import { fmtDateTime } from '../recent.js'
 import { dilutionLabel, ufcText } from '../ufc.js'
 
-// Una fila del historial: foto, fecha, muestra, conteo usado y UFC (si ya se calculo).
+const signed = (n) => (n > 0 ? `+${n}` : String(n))
+
+// Una fila del historial: foto, fecha, muestra, conteo de la IA, auditoria de especialista y UFC (si ya se calculo).
 export function HistoryRow({ item }) {
-  const { analysis_id: id, ufc } = item
+  const { analysis_id: id, ufc, specialist } = item
   const sample = item.sample || ufc?.sample
-  const count = ufc ? `${ufc.count}${ufc.duplicate_count != null ? ` y ${ufc.duplicate_count}` : ''}` : item.reviewed_count ?? item.automatic_count
-  const reviewed = ufc ? ufc.count_source === 'revisado' : item.reviewed_count != null
+  const duplicate = ufc?.duplicate_count != null ? ` y ${ufc.duplicate_count} (placa B)` : ''
   return (
     <Link to={`/resultado/${id}`} className="history-row">
       <img src={api.fileUrl(id, 'miniatura.jpg')} alt="" loading="lazy" />
       <span className="history-main">
         <strong>{ufc ? <>{ufcText(ufc)} <span className="unit">{ufc.unit}</span></> : 'Sin cálculo de UFC'}</strong>
-        <span className="muted small">{count} colonias{reviewed ? ' (revisado)' : ''}{ufc ? ` · dilución ${dilutionLabel(ufc.exponent)} · ${ufc.volume_ml} mL` : ''}</span>
+        <span className="muted small">IA: {item.automatic_count} colonias{duplicate}{ufc ? ` · dilución ${dilutionLabel(ufc.exponent)} · ${ufc.volume_ml} mL` : ''}</span>
+        {specialist && <span className="muted small">Especialista: {specialist.reviewed_count} ({signed(specialist.difference)}){specialist.reviewer ? ` · ${specialist.reviewer}` : ''}{specialist.reviews > 1 ? ` · ${specialist.reviews} revisiones` : ''}</span>}
+        {ufc?.count_source === 'revisado' && <span className="warn small">UFC de una versión anterior, calculado con el conteo revisado</span>}
+        {item.integrity === 'modificado' && <span className="warn small">Archivos de la IA modificados después del análisis</span>}
+        {item.change_log === 'roto' && <span className="warn small">Registro de cambios alterado</span>}
         <span className="muted small">{fmtDateTime(item.analyzed_at)}{sample?.code ? ` · ${sample.code}` : ''}{sample?.sample_type ? ` · ${sample.sample_type}` : ''}</span>
       </span>
       <Icon name="chevron" />
@@ -41,7 +46,10 @@ export default function History() {
           <h1>Historial del laboratorio</h1>
           <p className="muted small">Análisis guardados en este servidor, del más reciente al más antiguo.</p>
         </div>
-        <a className="btn btn-ghost" href={api.historyCsvUrl()} download="historial_ufc.csv"><Icon name="download" size={20} /> Exportar CSV</a>
+        <div className="row">
+          <a className="btn btn-primary" href={api.historyXlsxUrl()} download="historial_ufc.xlsx"><Icon name="download" size={20} /> Exportar Excel</a>
+          <a className="link small" href={api.historyCsvUrl()} download="historial_ufc.csv" title="Para otros programas; en Excel usa Exportar Excel">CSV</a>
+        </div>
       </div>
       {error && <p className="alert" role="alert">{error}</p>}
       {!items && !error && <p className="muted">Cargando historial…</p>}

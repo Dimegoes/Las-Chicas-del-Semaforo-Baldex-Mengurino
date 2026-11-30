@@ -1,10 +1,12 @@
 """Pruebas del calculo de UFC por placa y del historial (foto, conteo, revision y UFC guardados juntos)."""
-import csv,io,json,os,tempfile,time,unittest
+import csv,io,json,os,re,tempfile,time,unittest,zipfile
 from pathlib import Path
 from PIL import Image
 from fastapi.testclient import TestClient
 from app.main import create_app
 from app.schemas.samples import UfcInput
+from app.schemas.results import Point
+from app.services.results import CSV_COLUMNS,ResultStore,compare_centers
 from app.services.ufc import calcular_ufc,redondear
 
 def fake_analysis(root,ident,count,age=0,analyzed_at=None):
@@ -40,7 +42,7 @@ class HistoryApiTests(unittest.TestCase):
             body={'exponent':2,'volume_ml':.1,'duplicate_count':48,'sample':{'code':'M-001','sample_type':'Suelo','responsible':'Ana'}}
             r=c.post(f'/results/{A}/ufc',json=body);self.assertEqual(r.status_code,200,r.text)
             rec=r.json()
-            self.assertEqual((rec['count'],rec['count_source'],rec['automatic_count']),(45,'automatico',45))
+            self.assertEqual((rec['count'],rec['count_source'],rec['automatic_count'],rec['specialist_count']),(45,'ia',45,None))
             self.assertAlmostEqual(rec['result']['value'],46500);self.assertEqual(rec['result']['unit'],'UFC/mL')
             self.assertTrue(rec['result']['in_range']);self.assertEqual(rec['result']['warnings'],[])
             saved=c.get(f'/results/{A}/ufc.json').json()
@@ -48,18 +50,60 @@ class HistoryApiTests(unittest.TestCase):
         log=(self.api/'historial.jsonl').read_text(encoding='utf-8').splitlines()
         self.assertEqual(len(log),1);self.assertEqual(json.loads(log[0])['analysis_id'],A)
 
-    def test_reviewed_count_wins_and_log_keeps_every_save(self):
+    def test_specialist_review_is_audit_and_never_changes_ufc(self):
         fake_analysis(self.api,A,40)
         with self.client() as c:
             centers=[{'x':10+i,'y':10} for i in range(120)]
-            self.assertEqual(c.post(f'/results/{A}/review',json={'sample':{'code':'M-TEST','sample_type':'Agua','responsible':'Ana'},'centers':centers}).status_code,200)
+            r=c.post(f'/results/{A}/review',json={'reviewer':'Dra. Ana','centers':centers,'note':'faltaban colonias pequenas'})
+            self.assertEqual(r.status_code,200,r.text)
+            rec=r.json()
+            self.assertEqual((rec['review_number'],rec['automatic_count'],rec['reviewed_count'],rec['difference']),(1,40,120,80))
+            self.assertFalse(rec['affects_official_count'])
             first=c.post(f'/results/{A}/ufc',json={'sample':{'code':'M-TEST','sample_type':'Agua','responsible':'Ana'},'exponent':3,'volume_ml':1,'unit':'g'}).json()
-            self.assertEqual((first['count'],first['count_source'],first['reviewed_count']),(120,'revisado',120))
-            self.assertAlmostEqual(first['result']['value'],120000);self.assertEqual(first['result']['unit'],'UFC/g')
+            self.assertEqual((first['count'],first['count_source'],first['specialist_count'],first['specialist_difference']),(40,'ia',120,80))
+            self.assertAlmostEqual(first['result']['value'],40000);self.assertEqual(first['result']['unit'],'UFC/g')
             self.assertTrue(any('una sola placa' in w for w in first['result']['warnings']))
+            c.post(f'/results/{A}/review',json={'reviewer':'Ing. Luis','centers':centers[:41]})
             c.post(f'/results/{A}/ufc',json={'sample':{'code':'M-TEST','sample_type':'Agua','responsible':'Ana'},'exponent':2,'volume_ml':1,'unit':'g'})
-            self.assertEqual(c.get(f'/results/{A}/ufc.json').json()['exponent'],2)
+            saved=c.get(f'/results/{A}/ufc.json').json()
+            self.assertEqual((saved['exponent'],saved['count'],saved['specialist_count']),(2,40,41))
+            item=c.get('/history').json()[0]
+            self.assertEqual((item['specialist']['reviews'],item['specialist']['reviewer'],item['specialist']['difference']),(2,'Ing. Luis',1))
+            self.assertEqual(c.get(f'/results/{A}/revision.json').json()['review_number'],2)
+        lines=(self.api/A/'revisiones.jsonl').read_text(encoding='utf-8').splitlines()
+        self.assertEqual([json.loads(l)['reviewer'] for l in lines],['Dra. Ana','Ing. Luis'])
         self.assertEqual(len((self.api/'historial.jsonl').read_text(encoding='utf-8').splitlines()),2)
+
+    def test_review_compares_against_ai_detections(self):
+        detections=[{'x':10.5,'y':10.5},{'x':20,'y':20},{'x':30,'y':30}]
+        centers=[Point(x=10.5,y=10.5),Point(x=30.4,y=30),Point(x=50,y=50)]
+        self.assertEqual(compare_centers(detections,centers),{'matched':2,'added':1,'removed':1})
+
+    def test_integrity_seal_detects_later_edits(self):
+        fake_analysis(self.api,A,10);fake_analysis(self.api,B,20)
+        store=ResultStore(self.api);store.seal(A)
+        self.assertEqual((store.integrity(A),store.integrity(B)),('ok','sin_sello'))
+        result=self.api/A/'foto_resultado.json'
+        result.write_text(result.read_text(encoding='utf-8').replace('"count": 10','"count": 99'),encoding='utf-8')
+        os.utime(result,(time.time()+5,time.time()+5))
+        self.assertEqual(store.integrity(A),'modificado')
+        with self.client() as c:
+            row=[r for r in csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))) if r['id_analisis']==A][0]
+            self.assertEqual((row['colonias_ia'],row['integridad']),('99','modificado'))
+
+    def test_specialist_key_protects_reviews(self):
+        fake_analysis(self.api,A,3)
+        app=create_app(output=self.api,samples_db=self.root/'m.db',use_hybrid=False,access_key='k',specialist_key='esp')
+        with TestClient(app) as c:
+            h={'X-Clave':'k'}
+            self.assertTrue(c.get('/health',headers=h).json()['specialist_key_required'])
+            self.assertEqual(c.get('/specialist',headers=h).status_code,403)
+            self.assertEqual(c.get('/api/specialist',headers={**h,'X-Clave-Especialista':'esp'}).status_code,200)
+            body={'reviewer':'Ana','centers':[]}
+            self.assertEqual(c.post(f'/results/{A}/review',json=body,headers=h).status_code,403)
+            self.assertEqual(c.post(f'/results/{A}/review',json=body,headers={**h,'X-Clave-Especialista':'otra'}).status_code,403)
+            self.assertEqual(c.post(f'/results/{A}/review',json=body,headers={**h,'X-Clave-Especialista':'esp'}).status_code,200)
+            self.assertEqual(c.post(f'/results/{A}/review',json=body,headers={'X-Clave-Especialista':'esp'}).status_code,401)
 
     def test_out_of_range_and_zero_counts_warn(self):
         fake_analysis(self.api,A,12);fake_analysis(self.api,B,0)
@@ -116,23 +160,30 @@ class HistoryApiTests(unittest.TestCase):
             self.assertEqual(c.get(f'/results/{A}/historial.jsonl',headers=h).status_code,404)
 
 
-    def test_required_sample_and_review_csv_without_ufc(self):
+    def test_required_fields_and_review_csv_without_ufc(self):
         fake_analysis(self.api,A,12)
         with self.client() as c:
             for sample in (None, {}, {'code':'  ','sample_type':'Agua'}, {'code':'X','sample_type':' '}):
-                for endpoint,body in [('review',{'centers':[]}),('ufc',{'exponent':1,'volume_ml':1})]:
-                    if sample is not None:body['sample']=sample
-                    self.assertEqual(c.post(f'/results/{A}/{endpoint}',json=body).status_code,422)
-            sample={'code':' M-01 ','sample_type':'Agua de riego','responsible':'Valeria','notes':'Primera, prueba'}
-            r=c.post(f'/results/{A}/review',json={'centers':[{'x':10,'y':10}],'sample':sample})
+                body={'exponent':1,'volume_ml':1}
+                if sample is not None:body['sample']=sample
+                self.assertEqual(c.post(f'/results/{A}/ufc',json=body).status_code,422)
+            for reviewer in (None,'','   '):
+                body={'centers':[]}
+                if reviewer is not None:body['reviewer']=reviewer
+                self.assertEqual(c.post(f'/results/{A}/review',json=body).status_code,422)
+            r=c.post(f'/results/{A}/review',json={'centers':[{'x':10,'y':10}],'reviewer':' Valeria '})
             self.assertEqual(r.status_code,200,r.text)
             row=list(csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))))[0]
+            self.assertEqual((row['colonias_ia'],row['colonias_especialista'],row['diferencia_especialista'],row['revisado_por']),('12','1','-11','Valeria'))
+            self.assertEqual((row['codigo_muestra'],row['ufc']),('',''))
+            self.assertNotIn('advertencias',row)
+            sample={'code':' M-01 ','sample_type':'Agua de riego','responsible':'Valeria','notes':'Primera, prueba'}
+            c.post(f'/results/{A}/ufc',json={'exponent':1,'volume_ml':1,'duplicate_count':15,'sample':sample})
+            row=list(csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))))[0]
             self.assertEqual((row['codigo_muestra'],row['tipo_muestra'],row['responsable'],row['observaciones']),('M-01','Agua de riego','Valeria','Primera, prueba'))
-            self.assertNotIn('placa_duplicada',row);self.assertNotIn('advertencias',row)
-            self.assertEqual(row['ufc'],'')
-            c.post(f'/results/{A}/ufc',json={'exponent':1,'volume_ml':1,'sample':sample})
+            self.assertEqual((row['colonias_usadas_ufc'],row['origen_conteo_ufc'],row['placa_duplicada_manual']),('12','ia','15'))
             sample['code']='M-02';sample['notes']='Nueva observación'
-            c.post(f'/results/{A}/review',json={'centers':[],'sample':sample})
+            c.post(f'/results/{A}/ufc',json={'exponent':1,'volume_ml':1,'sample':sample})
             row=list(csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))))[0]
             self.assertEqual((row['codigo_muestra'],row['observaciones']),('M-02','Nueva observación'))
 
@@ -140,12 +191,69 @@ class HistoryApiTests(unittest.TestCase):
         fake_analysis(self.api,A,12)
         with self.client() as c:
             point={'x':50,'y':60,'r':23.5,'kind':'manual'}
-            body={'centers':[point],'sample':{'code':'M','sample_type':'Agua'}}
+            body={'centers':[point],'reviewer':'Ana'}
             response=c.post(f'/results/{A}/review',json=body)
             self.assertEqual(response.status_code,200,response.text)
             self.assertEqual(c.get(f'/results/{A}/revision.json').json()['centers'],[point])
             body['centers'][0]['r']=-1
             self.assertEqual(c.post(f'/results/{A}/review',json=body).status_code,422)
+
+    def test_change_log_keeps_every_change_and_detects_tampering(self):
+        fake_analysis(self.api,A,10);ResultStore(self.api).seal(A)
+        with self.client() as c:
+            first={'code':'M-1','sample_type':'Agua','responsible':'Ana','notes':'a'}
+            c.post(f'/results/{A}/ufc',json={'exponent':1,'volume_ml':1,'sample':first})
+            c.post(f'/results/{A}/ufc',json={'exponent':2,'volume_ml':1,'sample':first})  # misma muestra: no hay cambio de muestra
+            c.post(f'/results/{A}/ufc',json={'exponent':2,'volume_ml':1,'sample':{**first,'code':'M-2','responsible':'Rosa'}})
+            c.post(f'/results/{A}/review',json={'reviewer':'Luis','centers':[{'x':5,'y':5}],'note':'falta una'})
+            log=c.get(f'/results/{A}/cambios').json()
+            self.assertEqual(log['chain'],'ok')
+            events=log['events']
+            self.assertEqual([e['type'] for e in events],['analisis','muestra','ufc','ufc','muestra','ufc','revision'])
+            self.assertEqual([e['by'] for e in events],['IA','Ana','Ana','Ana','Rosa','Rosa','Luis'])
+            self.assertTrue(events[1]['data']['initial'])
+            self.assertEqual(events[4]['data'],{'changes':{'code':['M-1','M-2']},'initial':False})
+            self.assertEqual((events[6]['data']['reviewed_count'],events[6]['data']['note']),(1,'falta una'))
+            self.assertEqual(c.get('/history').json()[0]['change_log'],'ok')
+            path=self.api/A/'cambios.jsonl';lines=path.read_text(encoding='utf-8').splitlines()
+            path.write_text('\n'.join([lines[0],lines[1].replace('M-1','M-9'),*lines[2:]])+'\n',encoding='utf-8')
+            self.assertEqual((c.get(f'/results/{A}/cambios').json()['chain'],c.get(f'/results/{A}/cambios').json()['broken_at']),('roto',2))
+            path.write_text('\n'.join([*lines[:2],*lines[3:]])+'\n',encoding='utf-8')  # borrar una linea tambien rompe la cadena
+            self.assertEqual(c.get(f'/results/{A}/cambios').json()['broken_at'],3)
+            row=list(csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))))[0]
+            self.assertEqual(row['registro_cambios'],'roto')
+
+    def test_older_plate_change_log_is_rebuilt_without_verification(self):
+        fake_analysis(self.api,A,7,analyzed_at='2026-11-01T10:00:00')
+        (self.api/A/'revision.json').write_text(json.dumps({'automatic_count':7,'reviewed_count':8,'sample':{'responsible':'Ana'}}),encoding='utf-8')
+        with self.client() as c:
+            log=c.get(f'/results/{A}/cambios').json()
+            self.assertEqual((log['chain'],[e['type'] for e in log['events']]),('sin_registro',['analisis','revision']))
+            self.assertEqual((log['events'][0]['at'],log['events'][1]['by']),('2026-11-01T10:00:00','Ana'))
+            self.assertEqual(c.get(f'/results/{B}/cambios').status_code,404)
+
+    def test_excel_export_has_real_cells_numbers_and_dates(self):
+        fake_analysis(self.api,A,45,analyzed_at='2026-11-30T14:39:50')
+        with self.client() as c:
+            sample={'code':'=CMD()','sample_type':'Agua de riego','responsible':'Valeria','notes':'Señal, con coma'}
+            c.post(f'/results/{A}/ufc',json={'exponent':2,'volume_ml':.1,'sample':sample})
+            r=c.get('/history/xlsx')
+            self.assertEqual(r.status_code,200)
+            self.assertIn('spreadsheetml',r.headers['content-type'])
+            self.assertIn('historial_ufc.xlsx',r.headers['content-disposition'])
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            self.assertIsNone(z.testzip())
+            sheet=z.read('xl/worksheets/sheet1.xml').decode('utf-8')
+        cols=[name for name,_ in CSV_COLUMNS]
+        ref=lambda name,row:f'{chr(65+cols.index(name)) if cols.index(name)<26 else "A"+chr(65+cols.index(name)-26)}{row}'
+        cell=lambda name,row:re.search(rf'<c r="{ref(name,row)}"[^>]*>(.*?)</c>',sheet).group(0)
+        self.assertIn('<t>fecha_analisis</t>',cell('fecha_analisis',1))
+        self.assertIn('s="2"',cell('fecha_analisis',2))  # fecha real con formato dd/mm/yyyy hh:mm
+        self.assertIn('<v>45</v>',cell('colonias_ia',2))  # numero, no texto
+        self.assertIn('<v>45000.0</v>',cell('ufc',2))
+        self.assertIn('t="inlineStr"',cell('codigo_muestra',2))  # "=CMD()" queda como texto, nunca como formula
+        self.assertIn('Señal, con coma',cell('observaciones',2))
+        self.assertIn('<autoFilter',sheet);self.assertIn('state="frozen"',sheet)
 
     def test_same_interface_localhost_and_network(self):
         for host in ('localhost','192.168.1.10'):

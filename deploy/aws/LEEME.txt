@@ -1,0 +1,111 @@
+NAWIA EN AWS - DESPLIEGUE DE UNA SEMANA (o unos dias)
+=====================================================
+Fecha: 30/11/2026. Presupuesto: tarjeta con S/ 50 (~US$ 13).
+
+QUE SE MONTA
+------------
+- 1 instancia EC2 m7i-flex.large (2 vCPU, 8 GB RAM) con Ubuntu 24.04, region us-east-1.
+  La IA corre en CPU. No hay GPU.
+- Disco gp3 de 30 GB CIFRADO (EBS con la clave administrada por AWS, sin costo extra), IP elastica
+  (el link no cambia al apagar y encender) y HTTPS automatico con Caddy en <ip>.sslip.io
+  (Let's Encrypt; no se compra dominio). Fotos y resultados: solo los lee el usuario del servicio.
+- La app (PWA + API) es la misma que en Windows: un solo servidor en el puerto 8000, detras de Caddy.
+- Todo lleva la etiqueta Proyecto=nawia para encontrarlo y borrarlo.
+
+COSTO (precios on-demand de us-east-1, noviembre 2026; S/ 3,7 por dolar referencial)
+-------------------------------------------------------------------------------------
+                                   24 h x 7 dias        8 h al dia x 7 dias
+  m7i-flex.large  US$ 0,0958/h     US$ 16,10            US$ 5,40
+  Disco 30 GB gp3 US$ 0,08/GB-mes  US$  0,56            US$ 0,56
+  IPv4 publica    US$ 0,005/h      US$  0,84            US$ 0,84  (se cobra tambien apagada)
+  Total aprox.                     US$ 17,50 (~S/ 65)   US$ 6,80 (~S/ 25)
+
+- CUENTA NUEVA (creada desde el 15/07/2025): el plan gratuito da US$ 100 de credito al crearla
+  (hasta US$ 100 mas por actividades) y m7i-flex.large esta en la lista de instancias del plan
+  gratuito. Todo lo anterior sale del credito: la tarjeta no se cobra mientras dure el plan
+  (6 meses o hasta gastar el credito). Es la opcion recomendada.
+- CUENTA DE PAGO sin credito: con S/ 50 alcanza solo si la apagas fuera de las demos (columna derecha).
+- Una sola cuenta: abrir varias cuentas para repetir el credito va contra los terminos del Free Tier
+  y AWS puede suspenderlas.
+
+RENDIMIENTO ESPERADO
+--------------------
+- Placa de 94 colonias, misma foto:
+    GPU RTX 4060 (PC de Diego) ........................... 3,8 s
+    CPU de la PC de Diego limitada a 2 hilos .............. 27,9 s
+    Contenedor Ubuntu 24.04 con 2 CPU y 8 GB (como EC2) ... 48,8 s, 3,7 GB de RAM en uso
+  En EC2 depende del procesador real: calcular ~1 min por placa; mas con placas muy pobladas.
+- Instalacion probada en ese contenedor con instalar_servidor.sh: 153 s sin contar la descarga de los
+  modelos (2,5 GB). Modelo cargado en CPU, clave de acceso y de especialista funcionando.
+  No se probo: la parte de systemd, Caddy y el certificado real (en el contenedor no hay systemd ni
+  IP publica; los dos Caddyfile generados si se validaron con caddy validate).
+- El servidor analiza UNA foto a la vez: si 5 personas mandan foto juntas, la ultima espera a las 4.
+- Para la exposicion en vivo, la PC de Diego (RTX 4060) con COMPARTIR.cmd es mucho mas rapida y
+  cuesta 0. AWS sirve para dejar la app disponible varios dias sin depender de una PC prendida.
+
+PASOS
+-----
+1. Cuenta y seguridad (consola web de AWS, una vez):
+   a. No uses las claves del usuario raiz. En IAM crea un usuario (por ejemplo "nawia-admin") con la
+      politica AmazonEC2FullAccess y AmazonSSMReadOnlyAccess, y crea sus claves de acceso.
+   b. Billing > Budgets > "Zero spend budget" (plantilla): te avisa por correo si algo empieza a cobrar.
+2. En esta PC:  aws configure   (clave de acceso del usuario IAM, region us-east-1, formato json)
+3. Desde la raiz del repositorio, en PowerShell:
+      .\deploy\aws\desplegar.ps1
+   Mientras la rama de estos cambios no este fusionada en el repo de Baldex, usa tu fork:
+      .\deploy\aws\desplegar.ps1 -Repo https://github.com/Dimegoes/Las-Chicas-del-Semaforo-Baldex-Mengurino.git -Rama feat/ia-oficial-auditoria
+   El script crea todo y espera hasta ~35 min. Al final imprime el link con la clave y la clave de
+   especialista. La instalacion en la nube tarda 15-25 min (librerias, 2,5 GB de modelos, certificado).
+4. Abre el link en la PC o el celular. Con HTTPS el celular ofrece "Instalar aplicacion".
+5. Entre demos, apaga la instancia (no cobra CPU; el disco y la IP si, centavos):
+      aws ec2 stop-instances  --instance-ids <id> --region us-east-1
+      aws ec2 start-instances --instance-ids <id> --region us-east-1
+   Al encender, el modelo tarda 1-2 min en cargar. El link y las claves no cambian.
+6. Al terminar la semana: descarga el CSV desde Historial (y si quieres las fotos, ver RESPALDO) y:
+      .\deploy\aws\eliminar.ps1            (muestra lo que borraria)
+      .\deploy\aws\eliminar.ps1 -Confirmar (lo borra; no queda nada cobrando)
+
+COMO SE OBTIENE LA CLAVE DE ESPECIALISTA (desplegado)
+----------------------------------------------------
+- Solo la ve quien administra la cuenta AWS:
+    a. desplegar.ps1 la imprime al terminar ("Clave de especialista: ...").
+    b. En cualquier momento: entrar por SSH y ejecutar  sudo nawia-enlaces
+    c. Tambien queda en la consola de EC2 (Acciones > Monitorear > Obtener registro del sistema),
+       visible solo para la cuenta.
+- El administrador se la da EN PERSONA o por mensaje privado al especialista, nunca en el grupo
+  ni junto al link/QR. El especialista la escribe una vez por pestana en "Revision de especialista".
+- Si se filtra o cambia el especialista:  sudo nawia-nueva-clave-especialista
+  (la anterior deja de servir al instante; el modelo tarda 1-2 min en volver a cargar).
+- En Windows (local): la muestra la ventana de INICIAR.cmd y esta en runtime\clave_especialista.txt;
+  INICIAR.cmd --nueva-clave cambia las dos claves.
+
+DENTRO DE LA INSTANCIA (ssh -i deploy\aws\nawia-ssh.pem ubuntu@<ip>)
+--------------------------------------------------------------------
+  sudo nawia-enlaces                          link con clave, QR, clave de especialista y estado
+  sudo nawia-nueva-clave-especialista         invalida la clave de especialista y crea otra
+  sudo tail -f /var/log/nawia-instalacion.log progreso de la primera instalacion
+  sudo journalctl -u nawia -f                 registro de la app (errores del modelo)
+  sudo journalctl -u caddy -f                 registro de HTTPS (certificado)
+  sudo systemctl restart nawia                reiniciar la app
+
+RESPALDO DE LOS ANALISIS (antes de eliminar)
+--------------------------------------------
+  ssh -i deploy\aws\nawia-ssh.pem ubuntu@<ip> "sudo tar czf - -C /opt/nawia/repo/procesamiento resultados" > resultados_aws.tgz
+
+PROBLEMAS
+---------
+- El link no abre: espera a que termine la instalacion (sudo nawia-enlaces). Si "caddy" no esta
+  activo o el certificado de sslip.io falla (journalctl -u caddy), pasa a HTTP sin certificado:
+      sudo touch /etc/nawia/solo-http && sudo systemctl restart caddy && sudo nawia-enlaces
+  El link pasa a http://<ip>/?clave=... Funciona igual; solo no se puede "instalar" la PWA.
+  Para volver a HTTPS: sudo rm /etc/nawia/solo-http && sudo systemctl restart caddy
+- "Ya existe una instancia NawIA": encendela con start-instances o borrala con eliminar.ps1.
+- SSH no conecta: tu IP cambio. Agrega la nueva:
+      aws ec2 authorize-security-group-ingress --group-name nawia --protocol tcp --port 22 --cidr <tu-ip>/32
+- Analisis muy lentos: es CPU. Para la demo en vivo usa la PC con GPU y COMPARTIR.cmd.
+
+GPU EN AWS (no recomendado para esta semana)
+--------------------------------------------
+g4dn.xlarge (NVIDIA T4) cuesta ~US$ 0,53/h on-demand, no esta en el plan gratuito y las cuentas
+nuevas tienen cuota 0 de instancias G: hay que pedir aumento en Service Quotas (puede tardar dias
+o ser rechazado). Ademas necesita una imagen con drivers NVIDIA e instalar.py --device cuda.

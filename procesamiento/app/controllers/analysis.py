@@ -20,6 +20,7 @@ async def analyze(file:UploadFile=File(...),engine:str='auto',
     try:ident,folder=results.new_folder()
     except SequenceExhausted as exc:raise HTTPException(409,str(exc)) from exc
     result=await engines.analyze(bgr,engine,folder)
+    results.seal(ident)  # huellas SHA-256 de la foto y del resultado de la IA, para detectar ediciones posteriores
     result['analysis_id']=ident
     result['engine']=engine
     result['annotated_url']=f'/results/{ident}/foto_conteo.jpg'
