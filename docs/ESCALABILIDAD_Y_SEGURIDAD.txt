@@ -1,0 +1,205 @@
+ÑawIA — SEGURIDAD, GUARDADO DE DATOS Y CÓMO ESCALARÍA A VARIOS LABORATORIOS
+==========================================================================
+Fecha: 30/11/2026. Para explicar en la feria. Las partes 1 a 4 describen lo que YA está
+en el código. Las partes 5 a 8 son el diseño para crecer: NO están implementadas.
+
+
+1. QUÉ HAY HOY (DEMO PARA LA FERIA)
+-----------------------------------
+- Un laboratorio y un servidor: una PC con Windows (INICIAR.cmd) o una instancia en AWS.
+- La IA da el conteo OFICIAL. Nadie lo puede modificar desde la app.
+- Un especialista puede registrar su propio conteo como AUDITORÍA. Queda al lado del de la IA
+  ("IA: 42 · Especialista: 43 · Diferencia: +1") y no cambia el conteo ni el UFC.
+- Dos claves:
+    * Clave de acceso: va dentro del link y del QR. Sirve para usar la app.
+    * Clave de especialista: distinta, NO va en el link. Solo la tiene quien audita.
+- Al activar la edición de especialista aparece un aviso. Al guardar, la app pide un comentario
+  (recomendado, no obligatorio).
+- Cada placa tiene su "Historial de cambios": análisis de la IA, datos de muestra (con el valor
+  anterior y el nuevo), cada cálculo de UFC y cada revisión, con fecha y nombre.
+- "Nada se borra": código, tipo de muestra y observaciones se pueden corregir, pero cada cambio
+  queda registrado con lo que decía antes.
+
+
+2. CÓMO SE GUARDAN LOS DATOS HOY (SIN BASE DE DATOS, A PROPÓSITO)
+----------------------------------------------------------------
+Cada placa es una carpeta: resultados/api/<ID>/   (A0001, A0002…; las placas antiguas usan un ID de 32 caracteres)
+
+  foto_original.jpg      foto tal como llegó
+  foto_resultado.json    lo que contó la IA (nunca se modifica)
+  integridad.json        huellas SHA-256 de los dos archivos anteriores, tomadas al analizar
+  cambios.jsonl          historial de cambios de la placa: SOLO SE AGREGA, una línea por cambio
+  revisiones.jsonl       todas las revisiones de especialista (solo se agrega)
+  muestra.json, ufc.json, revision.json   el último valor, para leerlo rápido
+  + historial.jsonl      (fuera de las carpetas) cada cálculo de UFC de todas las placas
+
+  + secuencia.sqlite3    (fuera de las carpetas) solo el contador de IDs A0001, A0002…; no guarda datos
+
+Dónde está físicamente:
+  - PC con Windows: <carpeta del proyecto>\procesamiento\resultados\api\A0001\
+  - AWS:            /opt/nawia/repo/procesamiento/resultados/api/A0001/
+  - En el celular o el navegador NO se guarda ningún análisis: solo el nombre escrito al entrar,
+    la clave del link y (mientras la pestaña esté abierta) la clave de especialista.
+
+Cómo es el historial de cambios por dentro (cambios.jsonl). No es un JSON anidado: es "JSON Lines",
+un objeto JSON completo por línea, una línea por cambio, en orden. Ejemplo real (línea 5 de una
+placa de prueba, cuando se corrigió el código de muestra):
+
+  {"n": 5, "at": "2026-11-30T14:48:14", "type": "muestra", "by": "Diego",
+   "data": {"changes": {"code": ["M-1", "M-2"]}, "initial": false},
+   "prev": "36e6336c…bca0", "hash": "54e14440…831a"}
+
+  n       número del cambio (1, 2, 3…)
+  at      fecha y hora
+  type    analisis | muestra | ufc | revision
+  by      quién (hoy: el nombre escrito al entrar)
+  data    qué cambió; en "muestra", cada campo con [valor anterior, valor nuevo]
+  prev    huella SHA-256 del cambio anterior (el n.º 1 usa 64 ceros)
+  hash    huella SHA-256 de este cambio, incluido "prev"
+
+Por qué líneas y no un JSON anidado: para agregar un cambio solo se escribe una línea al final, sin
+reescribir el archivo. Si el servidor se apaga a mitad de una escritura, los cambios anteriores no
+se dañan. Y cada línea se puede encadenar con la anterior. La versión anidada existe igual: la
+pantalla la pide a la API (GET /api/results/A0001/cambios) y recibe
+  { "events": [ {cambio 1}, {cambio 2}, … ], "chain": "ok" | "roto" | "sin_registro", "broken_at": n }
+
+Por qué archivos y no una base de datos, para esta etapa:
+- Funciona sin instalar ni administrar un servidor de base de datos (menos fallas en la feria).
+- Cada placa se puede copiar, respaldar o revisar por separado.
+- Los registros "solo se agregan": es el mismo principio de un cuaderno de laboratorio, donde no
+  se arranca la hoja sino que se tacha y se anota al lado.
+
+Límites honestos: un solo servidor, sin búsquedas avanzadas y pensado para un laboratorio.
+Para varios laboratorios hace falta una base de datos (ver parte 6).
+
+
+3. MEDIDAS DE SEGURIDAD QUE YA ESTÁN
+------------------------------------
+a) Conteo oficial bloqueado: la API calcula el UFC siempre con el conteo de la IA.
+b) Clave de especialista para auditar, aparte de la clave de uso.
+c) Sello de integridad: si alguien edita a mano la foto o el resultado de la IA, el historial y
+   el Excel (CSV) lo marcan como "modificado".
+d) Historial de cambios ENCADENADO: cada línea de cambios.jsonl guarda la huella SHA-256 de la
+   línea anterior, como los eslabones de una cadena (es la misma idea de un blockchain, sin la
+   red). Si alguien edita o borra una línea, la cadena se rompe y la app avisa: "El registro de
+   cambios fue alterado a partir del cambio n.º X".
+e) En AWS:
+   - HTTPS: todo viaja cifrado entre el celular y el servidor.
+   - Disco cifrado (EBS) con una clave administrada por AWS: si alguien se llevara el disco, no
+     podría leerlo.
+   - Solo el usuario del servicio lee las fotos y los resultados.
+   - El acceso de administración (SSH) solo se permite desde la IP de quien desplegó.
+
+Lo que TODAVÍA NO protege (decirlo si preguntan):
+- El "nombre" que se escribe al entrar no es una cuenta: cualquiera puede escribir cualquier nombre.
+- Quien tenga acceso de administrador al servidor podría rehacer toda la cadena de huellas desde
+  cero. Para evitarlo, la huella final se guardaría fuera del servidor (parte 6, "anclaje").
+- En la red wifi local (sin AWS) se usa HTTP, sin cifrado dentro de esa red.
+
+
+4. CÓMO SE OBTIENE LA CLAVE DE ESPECIALISTA
+-------------------------------------------
+- En una PC con Windows: aparece en la ventana de INICIAR.cmd ("Clave de especialista: ...") y en
+  runtime\clave_especialista.txt. INICIAR.cmd --nueva-clave cambia las dos claves.
+- En AWS: la imprime desplegar.ps1 al terminar. Después se consulta con "sudo nawia-enlaces"
+  dentro del servidor, y se cambia con "sudo nawia-nueva-clave-especialista".
+- Regla: el administrador se la entrega en persona o por mensaje privado al especialista. Nunca en
+  el grupo ni junto al link o al QR. Si se filtra, se cambia y la anterior deja de servir.
+
+
+5. CÓMO ESCALARÍA: ROLES Y CUENTAS (DISEÑO, NO IMPLEMENTADO)
+-----------------------------------------------------------
+Con varios laboratorios, las dos claves se reemplazan por cuentas personales con contraseña (y
+segundo factor para los roles sensibles). Cada cuenta tiene un ROL.
+
+  Rol                    Qué hace
+  ---------------------  ---------------------------------------------------------------------
+  Administrador general  Crea laboratorios, define cuántas cuentas tiene cada uno (cupos) y ve
+  (de la plataforma)     la auditoría global. No analiza placas.
+  Administrador de       Crea y desactiva las cuentas de SU laboratorio, asigna roles dentro del
+  laboratorio            cupo y revisa la auditoría del laboratorio.
+  Especialista           Registra revisiones de especialista (auditoría) con su firma.
+  Analista               Toma la foto, analiza con la IA, llena datos de muestra y calcula UFC.
+                         No puede cambiar el conteo de la IA ni registrar revisiones.
+  Lector                 Solo consulta: ve placas, imágenes anotadas e historial, y descarga
+                         reportes Excel y PDF. No modifica nada.
+
+Matriz de permisos (S = sí, - = no):
+
+  Acción                                   Adm.gral  Adm.lab  Especialista  Analista  Lector
+  ---------------------------------------  --------  -------  ------------  --------  ------
+  Crear laboratorios y definir cupos           S        -          -           -        -
+  Crear/desactivar cuentas y asignar roles     S        S          -           -        -
+  Analizar fotos con la IA                     -        S          S           S        -
+  Datos de muestra y cálculo de UFC            -        S          S           S        -
+  Revisión de especialista (auditoría)         -        -          S           -        -
+  Ver placas, imágenes e historial             S        S          S           S        S
+  Descargar Excel y PDF con anotaciones        S        S          S           S        S
+  Ver la auditoría completa                    S        S          -           -        -
+  Borrar datos                              NADIE: solo "anular con motivo", que también
+                                               queda en el historial
+
+Cupos por laboratorio (ejemplo para explicar planes): 1 administrador, 2 especialistas,
+5 analistas y 10 lectores. El administrador general sube o baja esos números.
+
+Cada laboratorio solo ve sus propios datos (aislamiento por laboratorio).
+
+
+6. CÓMO SE MONTARÍA EN AWS (DISEÑO, NO IMPLEMENTADO)
+---------------------------------------------------
+  Pieza                         Servicio de AWS          Para qué
+  ----------------------------  -----------------------  -------------------------------------------
+  Cuentas, contraseñas, 2FA      Amazon Cognito           Usuarios del laboratorio. Cada rol es un
+  y roles                                                 grupo. (AWS IAM se usa para el equipo
+                                                          técnico que administra la nube, no para
+                                                          los usuarios de la app.)
+  App (PWA)                      S3 + CloudFront          Archivos de la app con HTTPS y dominio propio
+  API                            ECS Fargate o EC2        La misma API de hoy, detrás de un balanceador
+  Análisis con IA                Cola SQS + EC2 con GPU   Las fotos esperan en una cola y servidores con
+                                 (bajo demanda o Spot)    GPU las procesan; se apagan si no hay trabajo
+  Fotos y resultados             S3 con versionado y      Object Lock impide borrar o sobrescribir durante
+                                 Object Lock + KMS        el tiempo de retención; KMS cifra cada archivo
+  Datos (placas, muestras, UFC,  RDS PostgreSQL           Búsquedas, filtros y reportes. La tabla de
+  revisiones, auditoría)                                  auditoría solo admite agregar filas
+  Anclaje de la cadena           S3 Object Lock           Cada día se guarda la huella final de cada
+                                                          cadena en un lugar que ni el administrador
+                                                          puede alterar
+  Registro de acciones en AWS    CloudTrail + CloudWatch  Quién hizo qué en la infraestructura
+  Control de gastos              AWS Budgets              Alertas de costo
+
+Reportes: Excel y PDF por placa o por lote, con la imagen anotada, el conteo de la IA, las
+revisiones y el historial de cambios. Se generan en el servidor y se descargan con enlaces que
+vencen solos.
+
+
+7. RUTA PARA LLEGAR AHÍ DESDE LO QUE HAY HOY
+-------------------------------------------
+Paso 1. Cuentas reales (Cognito). El nombre firmado sale de la cuenta, ya no de lo que se escribe
+        al entrar. Las claves de acceso y de especialista se reemplazan por roles.
+Paso 2. Fotos y resultados a S3 con Object Lock. El contenido de cambios.jsonl pasa a una tabla
+        de auditoría en PostgreSQL, conservando las mismas huellas.
+Paso 3. Cola de análisis y servidores con GPU bajo demanda: varios usuarios a la vez, sin esperar
+        a que termine la foto de otro.
+Paso 4. Varios laboratorios: cada dato lleva el código del laboratorio, con cupos de cuentas y
+        reportes por laboratorio.
+
+Lo que NO cambia en ningún paso: el motor de IA (contador_hibrido.py), la regla "la IA da el
+conteo oficial y el especialista audita" y la regla "nada se borra".
+
+
+8. QUÉ DECIR EN LA FERIA (30 SEGUNDOS)
+--------------------------------------
+"La IA da el conteo oficial y nadie lo puede cambiar. Un especialista puede auditarlo con su
+propia clave: su conteo queda al lado, con su nombre y fecha, y sirve para medir qué tan precisa
+es la IA. Cada placa tiene un historial de cambios encadenado con huellas digitales: si alguien
+altera un registro, el sistema lo detecta. Hoy funciona para un laboratorio; el diseño ya
+contempla cuentas con roles (administrador, especialista, analista y lector) y varios
+laboratorios en AWS."
+
+Preguntas probables:
+- ¿Y si alguien edita los archivos? -> El sello y la cadena de huellas lo detectan y la app lo
+  muestra. Contra un administrador malicioso, el siguiente paso es anclar las huellas fuera del
+  servidor (S3 Object Lock).
+- ¿Quién firma? -> Hoy, el nombre que cada persona escribe (es una demo). En producción, una
+  cuenta personal con contraseña y segundo factor.
+- ¿Se puede borrar algo? -> No. Se corrige agregando un cambio nuevo y el anterior queda visible.

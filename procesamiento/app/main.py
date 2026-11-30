@@ -14,8 +14,10 @@ TAGS=[{'name':'Estado'},{'name':'Analisis'},{'name':'Resultados'},
       {'name':'Calculo de UFC','description':'UFC/mL o UFC/g a partir de diluciones y conteos, sin guardar.'},
       {'name':'Muestras (en desarrollo)','description':'Muestras con varias diluciones. Aun no validado ni usado por la PWA.'}]
 
-def create_app(output=OUTPUT,samples_db=SAMPLES_DB,hybrid_factory=default_hybrid_factory,use_hybrid=None,web_dir=WEB_DIR,access_key=None):
-    """web_dir sirve la PWA compilada en el mismo puerto; access_key exige una clave en cada ruta de la API."""
+def create_app(output=OUTPUT,samples_db=SAMPLES_DB,hybrid_factory=default_hybrid_factory,use_hybrid=None,web_dir=WEB_DIR,access_key=None,
+               specialist_key=None):
+    """web_dir sirve la PWA compilada en el mismo puerto; access_key exige una clave en cada ruta de la API;
+    specialist_key exige una segunda clave para registrar revisiones de especialista."""
     engines=EngineService(hybrid_factory,True if use_hybrid is None else use_hybrid)
 
     @asynccontextmanager
@@ -26,6 +28,7 @@ def create_app(output=OUTPUT,samples_db=SAMPLES_DB,hybrid_factory=default_hybrid
 
     app=FastAPI(title='Conteo de colonias - MVP',version='0.5.0',lifespan=lifespan,openapi_tags=TAGS)
     app.state.engines=engines
+    app.state.specialist_key=specialist_key
     app.state.results=ResultStore(output)
     app.state.samples=SampleRepository(samples_db)
     for controller in (health,analysis,results,history,ufc,samples):app.include_router(controller.router)

@@ -33,9 +33,9 @@ export function formError(form) {
   return ''
 }
 
-// Calculo de UFC de la placa analizada. `count` es el conteo que se ve en pantalla; al guardar, el servidor usa el
-// conteo guardado (revision o automatico), por eso la pagina guarda primero la revision si hay cambios.
-export default function UfcCalculator({ count, countLabel, saved, onSave, sample, onSampleChange, saving, reviewEdited }) {
+// Calculo de UFC de la placa analizada con el conteo de la IA (oficial). La ultima revision de especialista se muestra
+// como referencia y no entra al calculo; el servidor tambien calcula siempre con el conteo de la IA.
+export default function UfcCalculator({ count, specialist, saved, onSave, sample, onSampleChange, saving }) {
   const [form, setForm] = useState(() => formFromRecord(saved))
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -68,14 +68,15 @@ export default function UfcCalculator({ count, countLabel, saved, onSave, sample
 
   const row = preview?.rows?.[0]
   const stale = saved && !dirty && saved.count !== count
-  const upToDate = saved && !dirty && !stale && !reviewEdited && saved.duplicate_count == null && ['code', 'sample_type', 'notes', 'responsible'].every(k => (saved.sample?.[k] || '') === sample[k])
+  const upToDate = saved && !dirty && !stale && saved.duplicate_count == null && ['code', 'sample_type', 'notes', 'responsible'].every(k => (saved.sample?.[k] || '') === sample[k])
   return (
     <section className="panel ufc-card stack" aria-labelledby="ufc-title">
       <div className="ufc-head">
         <span className="ufc-icon"><Icon name="calc" size={22} /></span>
         <div>
           <h3 id="ufc-title">Cálculo de UFC</h3>
-          <p className="muted small">Conteo: <strong>{count}</strong> colonias ({countLabel})</p>
+          <p className="muted small">Conteo: <strong>{count}</strong> colonias (IA, oficial)</p>
+          {specialist && <p className="muted small">Revisión de especialista: {specialist.reviewed_count} colonias. Es una referencia y no entra al cálculo.</p>}
         </div>
       </div>
 
@@ -125,7 +126,7 @@ export default function UfcCalculator({ count, countLabel, saved, onSave, sample
       </div>
 
       {upToDate && <p className="ok-note"><Icon name="check" size={18} /> Guardado en el historial · {fmtDateTime(saved.saved_at)}</p>}
-      {stale && <p className="warn small">El conteo cambió desde el último cálculo guardado ({saved.count} colonias). Vuelve a guardar.</p>}
+      {stale && <p className="warn small">El último cálculo guardado usó otro conteo ({saved.count} colonias). Vuelve a guardar para usar el de la IA.</p>}
       {error && <p className="alert" role="alert">{error}</p>}
 
       <SampleFields sample={sample} onChange={onSampleChange} responsible={sample.responsible} disabled={busy || saving} />

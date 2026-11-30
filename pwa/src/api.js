@@ -1,4 +1,4 @@
-// Cliente de la API local. La PWA usa: health, analyze, results, review, el calculo de UFC y el historial.
+// Cliente de la API local. La PWA usa: health, analyze, results, la revision de especialista, el calculo de UFC y el historial.
 const BASE = '/api'
 const OFFLINE = 'No hay conexión con el servidor. Inícialo con INICIAR.cmd y vuelve a intentar.'
 const KEY_STORE = 'ufc-clave'
@@ -37,8 +37,18 @@ async function req(path, opts = {}) {
   return res.json()
 }
 
-const postJson = (path, body) => req(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const postJson = (path, body, headers = {}) => req(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
 const keyQuery = key ? `?clave=${encodeURIComponent(key)}` : ''
+
+// Clave de especialista: la escribe quien revisa y se recuerda solo mientras la pestaña esté abierta.
+const EXPERT_STORE = 'nawia-especialista'
+export function readSpecialistKey() {
+  try { return sessionStorage.getItem(EXPERT_STORE) || '' } catch { return '' }
+}
+export function storeSpecialistKey(value) {
+  try { if (value) sessionStorage.setItem(EXPERT_STORE, value); else sessionStorage.removeItem(EXPERT_STORE) } catch { /* almacenamiento bloqueado */ }
+}
+const expertHeader = (k) => (k ? { 'X-Clave-Especialista': k } : {})
 
 export const api = {
   health: () => req('/health'),
@@ -48,8 +58,12 @@ export const api = {
     return req(`/analyze?engine=${engine}`, { method: 'POST', body: fd })
   },
   result: (id) => req(`/results/${id}/foto_resultado.json`),
+  // Ultima revision de especialista. Es una auditoria: no cambia el conteo de la IA ni el UFC.
   savedReview: (id) => req(`/results/${id}/revision.json`).catch(() => null),
-  review: (id, centers, sample, note = '') => postJson(`/results/${id}/review`, { centers, sample, note }),
+  checkSpecialist: (k) => req('/specialist', { headers: expertHeader(k) }),
+  // Historial de cambios de la placa y si su cadena de huellas sigue intacta.
+  changes: (id) => req(`/results/${id}/cambios`),
+  review: (id, centers, reviewer, note, k) => postJson(`/results/${id}/review`, { centers, reviewer, note }, expertHeader(k)),
   savedSample: (id) => req(`/results/${id}/muestra.json`).catch(() => null),
   // Calculo sin guardar (vista previa) y calculo guardado junto a la foto y en el historial.
   ufcPreview: (body) => postJson('/ufc', body),
@@ -59,4 +73,6 @@ export const api = {
   // <img> y los enlaces de descarga no pueden enviar encabezados: la clave va en la URL.
   fileUrl: (id, name) => `${BASE}/results/${id}/${name}${keyQuery}`,
   historyCsvUrl: () => `${BASE}/history/csv${keyQuery}`,
+  // Excel (.xlsx): se abre con columnas, numeros y fechas sin depender de la configuracion regional.
+  historyXlsxUrl: () => `${BASE}/history/xlsx${keyQuery}`,
 }
