@@ -132,7 +132,9 @@ class HybridCounter:
         instances=np.zeros((h,w),np.uint16);detections=[];rejected=[]
         accepted_masks=[]
         from contextlib import nullcontext
-        context=torch.autocast('cuda',dtype=torch.bfloat16) if cfg.device=='cuda' else nullcontext()
+        # bfloat16 en GPU recientes (RTX 30/40, L4, A10G); float16 en las que no lo tienen (T4 de AWS g4dn).
+        half=torch.bfloat16 if cfg.device=='cuda' and torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
+        context=torch.autocast('cuda',dtype=half) if cfg.device=='cuda' else nullcontext()
         with torch.inference_mode(),context:
             if len(boxes):self.segmenter.set_image(rgb)
             for offset in range(0,len(boxes),cfg.batch_size):

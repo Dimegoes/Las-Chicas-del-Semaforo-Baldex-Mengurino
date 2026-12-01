@@ -3,10 +3,13 @@ Borra todo lo que creo desplegar.ps1 (etiqueta Proyecto=nawia): instancia y su d
 grupo de seguridad y par de claves. Los analisis guardados en el servidor se pierden: descarga antes el CSV
 o copia la carpeta de resultados (ver LEEME.txt).
 
-  .\deploy\aws\eliminar.ps1             solo muestra lo que borraria
-  .\deploy\aws\eliminar.ps1 -Confirmar  lo borra
+  .\deploy\aws\eliminar.ps1                           solo muestra lo que borraria
+  .\deploy\aws\eliminar.ps1 -Confirmar                lo borra todo
+  .\deploy\aws\eliminar.ps1 -Confirmar -SoloInstancia borra solo la instancia y su disco; conserva la IP elastica,
+      el grupo de seguridad y la clave SSH para volver a desplegar (por ejemplo, de CPU a GPU) con la MISMA IP y dominio.
+      La IP sin instancia cuesta ~US$ 0,12 por dia.
 #>
-param([string]$Region = 'us-east-1', [switch]$Confirmar)
+param([string]$Region = 'us-east-2', [switch]$Confirmar, [switch]$SoloInstancia)
 $ErrorActionPreference = 'Stop'
 $nombre = 'nawia'
 function Invoke-Aws {
@@ -30,6 +33,11 @@ if ($instancias) {
   Invoke-Aws ec2 terminate-instances --instance-ids @instancias | Out-Null
   Write-Host 'Terminando instancias (1-3 min)...'
   Invoke-Aws ec2 wait instance-terminated --instance-ids @instancias
+}
+if ($SoloInstancia) {
+  Write-Host 'Instancia borrada. Se conservan la IP elastica, el grupo de seguridad y la clave SSH.'
+  Write-Host 'Siguiente paso, por ejemplo: .\deploy\aws\desplegar.ps1 -Tipo g4dn.xlarge'
+  return
 }
 foreach ($a in $ips) { Invoke-Aws ec2 release-address --allocation-id $a | Out-Null }
 if ($sg -and $sg -ne 'None') { Invoke-Aws ec2 delete-security-group --group-id $sg | Out-Null }

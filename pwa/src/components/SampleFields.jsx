@@ -6,6 +6,6 @@ export default function SampleFields({ sample, onChange, responsible, disabled =
     <label className="field">Código de Muestra *<input required maxLength={40} value={sample.code} onChange={e => onChange({ ...sample, code: e.target.value })} /></label>
     <label className="field">Tipo de Muestra *<input required maxLength={40} value={sample.sample_type} onChange={e => onChange({ ...sample, sample_type: e.target.value })} /></label>
     <label className="field">Observaciones<textarea rows={2} maxLength={2000} value={sample.notes} onChange={e => onChange({ ...sample, notes: e.target.value })} /></label>
-    <p className="small muted">Responsable: {responsible}. * Campos obligatorios.</p>
+    <p className="small muted">Responsable: {responsible} · * obligatorio</p>
   </fieldset>
 }

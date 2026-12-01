@@ -58,8 +58,10 @@ class HybridTests(unittest.TestCase):
                 self.assertEqual(set(seal['files']),{'foto_original.jpg','foto_resultado.json'})
                 ufc=client.post(f'/results/{ident}/ufc',json={'sample':{'code':'M-TEST','sample_type':'Agua','responsible':'Ana'},'exponent':2,'volume_ml':.1}).json()
                 self.assertEqual((ufc['count'],ufc['count_source'],ufc['specialist_count'],ufc['integrity']),(0,'ia',1,'ok'))
-                item=client.get('/history').json()[0]
-                self.assertEqual((item['ufc']['count'],item['specialist']['reviewed_count'],item['integrity']),(0,1,'ok'))
+                # El historial tiene una fila por version: original de la IA (0) y cada revision de especialista (1, 2...).
+                rows={i['review_number']:i for i in client.get('/history').json()}
+                self.assertEqual((rows[0]['ufc']['count'],rows[0]['integrity']),(0,'ok'))
+                self.assertEqual((rows[1]['specialist']['reviewed_count'],rows[1]['integrity']),(1,'ok'))
                 self.assertIn('A0001',client.get('/history/csv').text)
                 self.assertEqual(client.get('/results/'+'a'*32+'/contador.py').status_code,404)
 if __name__=='__main__':unittest.main(verbosity=2)

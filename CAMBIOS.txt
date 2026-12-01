@@ -119,6 +119,67 @@ TERCERA RONDA (30/11/2026): integracion con lo ultimo de Baldex y Excel
    - Probado abriendo el archivo con Excel 16 (es-PE): 24 columnas, fechas y numeros reconocidos,
      filtro y fila congelada activos.
 
+CUARTA RONDA (01/12/2026): despliegue real en AWS (us-east-2)
+-------------------------------------------------------------
+Diagnostico del despliegue:
+   - La instancia instalo bien en 2,5 min y el modelo cargo (CPU). El "error" en el celular era que se
+     abrio la direccion SIN ?clave= y la app no tenia donde escribir la clave de acceso. La clave que
+     se tenia a mano (8 caracteres) era la de ESPECIALISTA, no la de acceso (12 caracteres).
+   - desplegar.ps1 no mostraba el link al final: el AWS CLI fallaba en Windows al leer la consola del
+     servidor por las tildes (error 'charmap'). Corregido con PYTHONUTF8=1 en los scripts.
+   - Se conserva el arreglo hecho a mano en desplegar.ps1 (filtro "Name=is-default,Values=true" con
+     comillas: sin ellas PowerShell lo partia por la coma).
+
+16. CLAVE DE ACCESO EN PANTALLA
+   - Si el servidor pide clave y el navegador no la tiene, aparece arriba un campo "Clave de acceso".
+     Se comprueba con el servidor ("Clave incorrecta." si no sirve), se guarda y la app se recarga.
+
+17. MENOS TEXTO EN LA APP
+   - Fuera las menciones a INICIAR.cmd y al QR en los mensajes (no aplican en AWS).
+   - Mensajes acortados: "Servidor apagado", "Falta la clave de acceso", "Sin conexion con el servidor".
+   - Quitadas explicaciones repetidas: bienvenida, "Nuevo conteo", registro fotografico, historial,
+     revision de especialista, avisos (toast) y pie del calculo de UFC.
+   - Se mantienen: la formula de UFC, el aviso de colonias cerca del borde y el de resultado oficial.
+
+18. REVISION DE LOS CAMBIOS DE BALDEX (46456c5 y 56c6037, 30/11)
+   - Agrego "versiones": el original de la IA (version 0) y cada revision de especialista son versiones,
+     cada una con SU PROPIO calculo de UFC, elegibles en "Version del conteo". El historial y el Excel
+     tienen una fila por version (columna "version").
+   - Compatible con la critica del profesor mientras la version 0 se presente como la oficial: ahora el
+     selector dice "Original · IA (oficial)". Las revisiones no cambian la version 0.
+   - Corregido: su version OCULTABA el historial de la placa si el registro de cambios estaba alterado
+     (justo cuando hay que avisar). Ahora muestra "Registro de cambios alterado desde el cambio n.o X".
+   - Corregida una prueba suya que quedo desactualizada con las versiones (test_hibrido).
+
+19. AHORRO EN AWS
+   - Apagado automatico a las 23:00 (America/Lima) y tras 60 min sin uso (sin contar las consultas
+     automaticas de estado; un analisis en curso cuenta como uso). No se enciende sola.
+   - sudo nawia-mantener-encendido si|no para demos largas. Configuracion en /etc/nawia/apagado.conf.
+   - Nuevos scripts: encender.ps1, apagar.ps1, actualizar.ps1. Region por defecto: us-east-2.
+   - Cada arranque deja el link en la consola de EC2 para que encender.ps1 lo muestre.
+
+20. GPU
+   - desplegar.ps1 -Tipo g4dn.xlarge (o g6.xlarge) usa la imagen oficial de AWS con drivers NVIDIA
+     (Deep Learning Base OSS, Ubuntu 24.04, disco minimo 75 GB). -Spot opcional.
+   - instalar_servidor.sh detecta la GPU (nvidia-smi) e instala la IA con CUDA; espera si apt esta
+     ocupado al arrancar.
+   - contador_hibrido.py: usa float16 en GPUs sin bfloat16 (la T4 de g4dn); bfloat16 en las demas.
+   - Requiere plan de pago y cuota de instancias G aprobada (pasos en deploy/aws/LEEME.txt).
+
+21. REGION, IP FIJA Y DOMINIO PROPIO
+   - La cuenta esta en una AWS Organization cuya politica bloquea us-east-1; en us-east-2 permite
+     m7i-flex.large, g4dn.xlarge y g6.xlarge (comprobado con --dry-run, sin crear nada).
+   - eliminar.ps1 -Confirmar -SoloInstancia: borra la instancia y conserva IP elastica, grupo y clave
+     SSH; desplegar.ps1 reutiliza esa IP. Asi el paso de CPU a GPU no cambia la IP ni el dominio.
+   - Dominio propio: desplegar.ps1 -Dominio nawia.xyz, o en caliente dominio.ps1 -Dominio ... (revisa
+     que el DNS apunte a la IP antes de cambiar). En el servidor: sudo nawia-dominio-propio <dominio>|quitar.
+
+Pruebas de esta ronda: Python 64 OK; app 14 OK; en navegador, campo de clave (incorrecta rechazada,
+correcta guarda y entra) y pantalla de resultado con menos texto; logica del apagado automatico
+simulada (apaga sin uso; no apaga con uso reciente, analisis en curso o "mantener encendido");
+scripts de PowerShell sin errores de sintaxis. NO probado: el apagado real en AWS, actualizar.ps1
+contra el servidor y una instancia con GPU (requiere cuota).
+
 NOTA: README.md y pwa/README.md no se tocaron y todavia describen /review como "correcciones
 manuales" y el UFC "con el conteo revisado si existe". Donde contradigan, manda este archivo.
 

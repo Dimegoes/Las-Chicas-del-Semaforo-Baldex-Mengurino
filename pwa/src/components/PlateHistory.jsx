@@ -41,7 +41,9 @@ export default function PlateHistory({ id, version }) {
     return () => { alive = false }
   }, [id, version])
 
-  if (!log?.events?.length || error || log.chain === 'roto') return null
+  // Una alteracion del registro nunca se oculta: se avisa en una linea.
+  if (log?.chain === 'roto') return <p className="alert" role="alert">Registro de cambios alterado desde el cambio n.º {log.broken_at}.</p>
+  if (!log?.events?.length || error) return null
   return <details className="panel plate-history">
     <summary>Historial de cambios de esta placa</summary>
     <ol className="changes">{[...log.events].reverse().map(e => <li key={`${e.n}-${e.type}`}>

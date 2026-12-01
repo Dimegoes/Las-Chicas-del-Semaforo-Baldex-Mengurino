@@ -6,6 +6,7 @@ import Home from './pages/Home.jsx'
 import Analyze from './pages/Analyze.jsx'
 import Result from './pages/Result.jsx'
 import History from './pages/History.jsx'
+import AccessKeyForm from './components/AccessKeyForm.jsx'
 
 export default function App() {
   const health = useApiHealth()
@@ -25,6 +26,7 @@ export default function App() {
           </nav>}
         </div></header>
         <main>
+          {health.status === 'denied' && <AccessKeyForm />}
           {!name ? <Home /> : <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/analizar" element={<Analyze />} />

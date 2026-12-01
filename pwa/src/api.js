@@ -1,6 +1,6 @@
 // Cliente de la API local. La PWA usa: health, analyze, results, la revision de especialista, el calculo de UFC y el historial.
 const BASE = '/api'
-const OFFLINE = 'No hay conexión con el servidor. Inícialo con INICIAR.cmd y vuelve a intentar.'
+const OFFLINE = 'Sin conexión con el servidor.'
 const KEY_STORE = 'ufc-clave'
 
 export class AccessDenied extends Error {}
@@ -19,6 +19,16 @@ function readKey() {
 }
 const key = readKey()
 
+// Clave escrita a mano (si se abrio la direccion sin ?clave=): se comprueba, se guarda y se recarga la app.
+export async function checkAccessKey(k) {
+  const res = await fetch(BASE + '/health', { cache: 'no-store', headers: { 'X-Clave': k } }).catch(() => { throw new Error(OFFLINE) })
+  return res.ok
+}
+export function saveAccessKey(k) {
+  try { localStorage.setItem(KEY_STORE, k) } catch { /* almacenamiento bloqueado */ }
+  window.location.reload()
+}
+
 async function req(path, opts = {}) {
   let res
   try {
@@ -28,7 +38,7 @@ async function req(path, opts = {}) {
   }
   // Vite responde 502/504 cuando la API no esta levantada.
   if (res.status === 502 || res.status === 504) throw new Error(OFFLINE)
-  if (res.status === 401) throw new AccessDenied('Falta la clave de acceso. Abre el link completo (o el QR) que muestra INICIAR.cmd.')
+  if (res.status === 401) throw new AccessDenied('Falta la clave de acceso.')
   if (!res.ok) {
     let detail = null
     try { detail = (await res.json()).detail } catch { /* sin cuerpo JSON */ }

@@ -1,10 +1,11 @@
 #!/bin/bash
-# Instala y deja corriendo NawIA en un servidor Ubuntu 24.04 (por ejemplo EC2 m7i-flex.large, solo CPU).
-# Lo llama user-data.sh al crear la instancia; tambien se puede ejecutar a mano con sudo.
-#   - Motor IA en CPU (instalar.py --device cpu), modelo cargado una vez en memoria.
+# Instala o actualiza NawIA en un servidor Ubuntu 24.04 de AWS (CPU, o GPU con la imagen "Deep Learning Base").
+# Lo llama user-data.sh al crear la instancia y actualizar.ps1 al subir cambios; se puede repetir sin perder datos ni claves.
+#   - Motor IA en GPU si hay NVIDIA (nvidia-smi), si no en CPU. Modelo cargado una vez en memoria.
 #   - Servicio systemd "nawia": uvicorn en 127.0.0.1:8000 con CLAVE_ACCESO y CLAVE_ESPECIALISTA.
 #   - Caddy como proxy HTTPS con certificado automatico para <ip-publica>.sslip.io (sin comprar dominio).
-#   - Comando "sudo nawia-enlaces": link con clave, QR, clave de especialista y estado.
+#   - Ahorro: se apaga a las 23:00 (hora de Lima) y tras 60 min sin uso. Se enciende a mano (encender.ps1).
+#   - Comandos: sudo nawia-enlaces | sudo nawia-nueva-clave-especialista | sudo nawia-mantener-encendido si|no
 # NAWIA_SIN_SERVICIOS=1 instala solo la app (sin swap, systemd ni Caddy): sirve para probar en un contenedor.
 set -euo pipefail
 trap 'echo "NAWIA_ERROR en la linea $LINENO (ver /var/log/nawia-instalacion.log)"' ERR
@@ -13,11 +14,12 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROC="$REPO/procesamiento"
 USUARIO=nawia
 ETC=/etc/nawia
+APT="apt-get -q -o DPkg::Lock::Timeout=600"  # al arrancar, Ubuntu puede estar actualizando paquetes: se espera
 
 echo "== NawIA: dependencias del sistema"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -y -q python3 python3-venv python3-pip curl ca-certificates qrencode libglib2.0-0t64 libgomp1
+$APT update
+$APT install -y python3 python3-venv python3-pip curl ca-certificates qrencode libglib2.0-0t64 libgomp1
 
 if [ "${NAWIA_SIN_SERVICIOS:-0}" != "1" ] && ! swapon --show | grep -q /swapfile; then
   echo "== Memoria de intercambio de 4 GB (el modelo ocupa unos 3 GB de RAM; evita cierres en picos)"
@@ -29,9 +31,10 @@ id -u "$USUARIO" >/dev/null 2>&1 || useradd --system --home-dir "$REPO" --shell 
 chown -R "$USUARIO:$USUARIO" "$REPO"
 chmod 750 "$REPO"  # fotos y resultados: solo el usuario del servicio (y root) los leen
 
-echo "== Motor IA en CPU (descarga ~1 GB de librerias y ~2,5 GB de pesos; verifica hashes SHA-256)"
+if command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then DEVICE=cuda; else DEVICE=cpu; fi
+echo "== Motor IA en $DEVICE (descarga librerias y ~2,5 GB de pesos; verifica hashes SHA-256)"
 cd "$PROC"
-sudo -u "$USUARIO" -H env HOME="$REPO" python3 instalar.py --device cpu
+sudo -u "$USUARIO" -H env HOME="$REPO" python3 instalar.py --device "$DEVICE"
 
 echo "== Claves"
 mkdir -p "$ETC"
@@ -40,10 +43,16 @@ mkdir -p "$ETC"
 cat > "$ETC/nawia.env" <<EOF
 CLAVE_ACCESO=$(cat "$ETC/clave")
 CLAVE_ESPECIALISTA=$(cat "$ETC/clave_especialista")
-IA_DEVICE=cpu
+IA_DEVICE=$DEVICE
 OMP_NUM_THREADS=$(nproc)
 MKL_NUM_THREADS=$(nproc)
 PYTHONUTF8=1
+EOF
+# Apagado automatico: hora (zona de Lima) y minutos sin uso. Se conserva si ya existe (se puede editar a mano).
+[ -s "$ETC/apagado.conf" ] || cat > "$ETC/apagado.conf" <<'EOF'
+HORA_APAGADO=23:00
+ZONA=America/Lima
+MINUTOS_INACTIVIDAD=60
 EOF
 chmod 700 "$ETC"; chmod 600 "$ETC"/*
 
@@ -74,32 +83,44 @@ EOF
 
 echo "== Caddy (HTTPS automatico)"
 if ! command -v caddy >/dev/null; then
-  apt-get install -y -q debian-keyring debian-archive-keyring apt-transport-https gnupg
+  $APT install -y debian-keyring debian-archive-keyring apt-transport-https gnupg
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-  apt-get update -q && apt-get install -y -q caddy
+  $APT update && $APT install -y caddy
 fi
 
 # El dominio sale de la IP publica en cada arranque: si la IP cambia, el certificado y el link se renuevan solos.
+# El registro de accesos (sin las consultas automaticas a /api/health) sirve para saber si alguien usa la app.
 cat > /usr/local/bin/nawia-dominio <<'EOF'
 #!/bin/bash
 set -euo pipefail
 TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
 IP=$(curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
 DOMINIO="${IP//./-}.sslip.io"
+# Dominio propio (ej. nawia.xyz) si se configuro con "sudo nawia-dominio-propio <dominio>"; su DNS debe apuntar a esta IP.
+[ -s /etc/nawia/dominio-propio ] && DOMINIO=$(cat /etc/nawia/dominio-propio)
+SITIO=$DOMINIO
 if [ -f /etc/nawia/solo-http ]; then
   # Plan B si el certificado falla: HTTP simple en el puerto 80 (la app funciona; no se puede "instalar" la PWA).
+  SITIO=:80
   echo "http://$IP" > /etc/nawia/base
-  printf ':80 {\n\treverse_proxy 127.0.0.1:8000\n}\n' > /etc/caddy/Caddyfile
-  exit 0
+else
+  echo "https://$DOMINIO" > /etc/nawia/base
 fi
-echo "https://$DOMINIO" > /etc/nawia/base
 echo "$DOMINIO" > /etc/nawia/dominio
+mkdir -p /var/log/caddy && chown caddy:caddy /var/log/caddy
 cat > /etc/caddy/Caddyfile <<CADDY
-$DOMINIO {
+$SITIO {
 	encode gzip
 	request_body {
 		max_size 25MB
+	}
+	log_skip /api/health
+	log {
+		output file /var/log/caddy/nawia-acceso.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
 	}
 	# Sin limite de tiempo de respuesta: en CPU un analisis puede tardar minutos.
 	reverse_proxy 127.0.0.1:8000
@@ -116,13 +137,17 @@ EOF
 
 cat > /usr/local/bin/nawia-enlaces <<'EOF'
 #!/bin/bash
-# Uso: sudo nawia-enlaces   -> link de la app con clave, QR, clave de especialista y estado de los servicios.
+# Uso: sudo nawia-enlaces   -> link de la app con clave, QR, clave de especialista y estado.
 B=$(cat /etc/nawia/base 2>/dev/null); K=$(cat /etc/nawia/clave)
 URL="$B/?clave=$K"
 echo; echo "  App (PC y celulares):   $URL"
-echo "  Clave de especialista:  $(cat /etc/nawia/clave_especialista)   (no va en el link ni en el QR)"; echo
+echo "  Clave de acceso:        $K   (si se abre la direccion sin el link, la app la pide)"
+echo "  Clave de especialista:  $(cat /etc/nawia/clave_especialista)"; echo
 qrencode -t ansiutf8 "$URL"
 echo "  Servicios: nawia=$(systemctl is-active nawia)  caddy=$(systemctl is-active caddy)"
+. /etc/nawia/apagado.conf
+if [ -f /etc/nawia/mantener-encendido ]; then echo "  Apagado automatico: DESACTIVADO (sudo nawia-mantener-encendido no)"
+else echo "  Apagado automatico: $HORA_APAGADO ($ZONA) y tras $MINUTOS_INACTIVIDAD min sin uso"; fi
 echo -n "  Modelo: "; curl -s -H "X-Clave: $K" http://127.0.0.1:8000/health || echo "todavia cargando (espera 1-2 minutos)"
 echo
 EOF
@@ -141,9 +166,125 @@ echo "La anterior ya no sirve. El modelo tarda 1-2 min en volver a cargar."
 EOF
 chmod 755 /usr/local/bin/nawia-nueva-clave-especialista
 
+cat > /usr/local/bin/nawia-dominio-propio <<'EOF'
+#!/bin/bash
+# Uso: sudo nawia-dominio-propio nawia.xyz  -> usa ese dominio (su registro A debe apuntar a la IP de esta instancia)
+#      sudo nawia-dominio-propio quitar     -> vuelve a <ip>.sslip.io
+set -euo pipefail
+case "${1:-}" in
+  "") echo "uso: sudo nawia-dominio-propio <dominio>|quitar"; exit 2 ;;
+  quitar) rm -f /etc/nawia/dominio-propio ;;
+  *) echo "$1" | grep -Eq '^[a-z0-9.-]+\.[a-z]{2,}$' || { echo "Dominio no valido: $1 (solo letras, numeros, puntos y guiones)"; exit 2; }
+     echo "$1" > /etc/nawia/dominio-propio ;;
+esac
+systemctl restart caddy
+sleep 3
+echo "Link nuevo: $(cat /etc/nawia/base)/?clave=$(cat /etc/nawia/clave)"
+echo "El certificado HTTPS tarda 10-60 s la primera vez (ver: sudo journalctl -u caddy -n 30)."
+EOF
+chmod 755 /usr/local/bin/nawia-dominio-propio
+
+echo "== Apagado automatico (ahorro)"
+cat > /usr/local/bin/nawia-autoapagado <<'EOF'
+#!/bin/bash
+# nocturno: apaga a la hora de /etc/nawia/apagado.conf. inactividad: apaga si nadie uso la app en MINUTOS_INACTIVIDAD.
+# "Apagar" detiene la instancia (no la borra): no cobra CPU/GPU; se vuelve a encender con encender.ps1.
+# Con /etc/nawia/mantener-encendido no hace nada (sudo nawia-mantener-encendido si|no).
+set -u
+. /etc/nawia/apagado.conf
+[ -f /etc/nawia/mantener-encendido ] && exit 0
+case "${1:-}" in
+  nocturno)
+    logger -t nawia "Apagado nocturno ($HORA_APAGADO $ZONA)"
+    shutdown -h +1 "NawIA: apagado nocturno" ;;
+  inactividad)
+    [ "${MINUTOS_INACTIVIDAD:-0}" -gt 0 ] || exit 0
+    LIMITE=$((MINUTOS_INACTIVIDAD*60))
+    ENCENDIDA=$(cut -d. -f1 /proc/uptime)
+    [ "$ENCENDIDA" -lt "$LIMITE" ] && exit 0
+    ULTIMO=0
+    for f in /var/log/caddy/nawia-acceso*.log; do [ -f "$f" ] && ULTIMO=$(( $(stat -c %Y "$f") > ULTIMO ? $(stat -c %Y "$f") : ULTIMO )); done
+    # Un analisis en curso (carga de CPU alta) tambien cuenta como uso.
+    OCUPADA=$(awk '{print ($1 >= 1.0) ? 1 : 0}' /proc/loadavg)
+    if [ $(( $(date +%s) - ULTIMO )) -ge "$LIMITE" ] && [ "$OCUPADA" = 0 ]; then
+      logger -t nawia "Apagado por inactividad ($MINUTOS_INACTIVIDAD min sin uso)"
+      shutdown -h now "NawIA: apagado por inactividad"
+    fi ;;
+  *) echo "uso: nawia-autoapagado nocturno|inactividad"; exit 2 ;;
+esac
+EOF
+chmod 755 /usr/local/bin/nawia-autoapagado
+
+cat > /usr/local/bin/nawia-mantener-encendido <<'EOF'
+#!/bin/bash
+# Uso: sudo nawia-mantener-encendido si  -> desactiva el apagado nocturno y por inactividad (por ejemplo, para una demo larga)
+#      sudo nawia-mantener-encendido no  -> lo vuelve a activar
+case "${1:-}" in
+  si) touch /etc/nawia/mantener-encendido; shutdown -c 2>/dev/null; echo "Apagado automatico desactivado. Recuerda apagar a mano." ;;
+  no) rm -f /etc/nawia/mantener-encendido; echo "Apagado automatico activado." ;;
+  *) echo "uso: sudo nawia-mantener-encendido si|no"; exit 2 ;;
+esac
+EOF
+chmod 755 /usr/local/bin/nawia-mantener-encendido
+
+. "$ETC/apagado.conf"
+for modo in nocturno inactividad; do
+cat > /etc/systemd/system/nawia-apagado-$modo.service <<EOF
+[Unit]
+Description=NawIA - apagado automatico ($modo)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nawia-autoapagado $modo
+EOF
+done
+cat > /etc/systemd/system/nawia-apagado-nocturno.timer <<EOF
+[Unit]
+Description=NawIA - apagado nocturno a las $HORA_APAGADO ($ZONA)
+
+[Timer]
+OnCalendar=*-*-* $HORA_APAGADO:00 $ZONA
+
+[Install]
+WantedBy=timers.target
+EOF
+cat > /etc/systemd/system/nawia-apagado-inactividad.timer <<'EOF'
+[Unit]
+Description=NawIA - revisa cada 5 min si la app esta sin uso
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Cada arranque deja el link en la consola de EC2 (visible solo para la cuenta AWS): encender.ps1 lo lee de ahi.
+cat > /usr/local/bin/nawia-link-consola <<'EOF'
+#!/bin/sh
+for i in $(seq 1 30); do [ -s /etc/nawia/base ] && break; sleep 2; done
+echo "Link: $(cat /etc/nawia/base)/?clave=$(cat /etc/nawia/clave)" > /dev/console
+EOF
+chmod 755 /usr/local/bin/nawia-link-consola
+cat > /etc/systemd/system/nawia-link-consola.service <<'EOF'
+[Unit]
+Description=NawIA - link en la consola de EC2
+After=caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nawia-link-consola
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 systemctl daemon-reload
-systemctl enable --now nawia
+systemctl enable nawia && systemctl restart nawia
 systemctl enable caddy && systemctl restart caddy
+systemctl enable nawia-link-consola.service
+systemctl enable --now nawia-apagado-nocturno.timer nawia-apagado-inactividad.timer
 
 for i in $(seq 1 30); do [ -s "$ETC/base" ] && break; sleep 2; done
 # Se muestran en la consola de EC2 (solo visible para la cuenta AWS) para que desplegar.ps1 los imprima.

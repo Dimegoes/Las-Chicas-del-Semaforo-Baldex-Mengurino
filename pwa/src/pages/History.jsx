@@ -44,7 +44,6 @@ export default function History() {
       <div className="between title-row">
         <div className="pagehead">
           <h1>Historial del laboratorio</h1>
-          <p className="muted small">Análisis guardados en este servidor, del más reciente al más antiguo.</p>
         </div>
         <div className="row">
           <a className="btn btn-primary" href={api.historyXlsxUrl()} download="historial_ufc.xlsx"><Icon name="download" size={20} /> Exportar Excel</a>
@@ -53,7 +52,7 @@ export default function History() {
       </div>
       {error && <p className="alert" role="alert">{error}</p>}
       {!items && !error && <p className="muted">Cargando historial…</p>}
-      {items?.length === 0 && <p className="muted">Todavía no hay análisis guardados. <Link to="/analizar">Analiza una placa</Link>.</p>}
+      {items?.length === 0 && <p className="muted">Aún no hay análisis. <Link to="/analizar">Analizar una placa</Link></p>}
       {items?.length > 0 && (
         <ul className="panel samples history-list">
           {items.map((item) => <li key={`${item.analysis_id}-${item.review_number || 0}`}><HistoryRow item={item} /></li>)}
