@@ -13,13 +13,13 @@ export function HistoryRow({ item }) {
   const sample = item.sample || ufc?.sample
   const duplicate = ufc?.duplicate_count != null ? ` y ${ufc.duplicate_count} (placa B)` : ''
   return (
-    <Link to={`/resultado/${id}`} className="history-row">
+    <Link to={`/resultado/${id}?revision=${item.review_number || 0}`} className="history-row">
       <img src={api.fileUrl(id, 'miniatura.jpg')} alt="" loading="lazy" />
       <span className="history-main">
         <strong>{ufc ? <>{ufcText(ufc)} <span className="unit">{ufc.unit}</span></> : 'Sin cálculo de UFC'}</strong>
         <span className="muted small">IA: {item.automatic_count} colonias{duplicate}{ufc ? ` · dilución ${dilutionLabel(ufc.exponent)} · ${ufc.volume_ml} mL` : ''}</span>
         {specialist && <span className="muted small">Especialista: {specialist.reviewed_count} ({signed(specialist.difference)}){specialist.reviewer ? ` · ${specialist.reviewer}` : ''}{specialist.reviews > 1 ? ` · ${specialist.reviews} revisiones` : ''}</span>}
-        {ufc?.count_source === 'revisado' && <span className="warn small">UFC de una versión anterior, calculado con el conteo revisado</span>}
+        <span className="small">{item.review_number ? `Revisión ${item.review_number}` : 'Original · IA'}</span>
         {item.integrity === 'modificado' && <span className="warn small">Archivos de la IA modificados después del análisis</span>}
         {item.change_log === 'roto' && <span className="warn small">Registro de cambios alterado</span>}
         <span className="muted small">{fmtDateTime(item.analyzed_at)}{sample?.code ? ` · ${sample.code}` : ''}{sample?.sample_type ? ` · ${sample.sample_type}` : ''}</span>
@@ -56,7 +56,7 @@ export default function History() {
       {items?.length === 0 && <p className="muted">Todavía no hay análisis guardados. <Link to="/analizar">Analiza una placa</Link>.</p>}
       {items?.length > 0 && (
         <ul className="panel samples history-list">
-          {items.map((item) => <li key={item.analysis_id}><HistoryRow item={item} /></li>)}
+          {items.map((item) => <li key={`${item.analysis_id}-${item.review_number || 0}`}><HistoryRow item={item} /></li>)}
         </ul>
       )}
     </div>

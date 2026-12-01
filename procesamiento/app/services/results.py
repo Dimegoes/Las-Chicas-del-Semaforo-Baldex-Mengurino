@@ -1,4 +1,4 @@
-"""Archivos de cada analisis. El conteo de la IA es el resultado oficial: no se modifica y es el que usa el UFC.
+"""Archivos de cada analisis. El original de la IA no se modifica; el UFC usa la versión seleccionada.
 
 Cada analisis vive en resultados/api/<id>/:
 - foto_original.jpg y foto_resultado.json: lo que vio y conto la IA. integridad.json guarda sus huellas SHA-256 al analizar,
@@ -31,7 +31,7 @@ GENESIS='0'*64
 SAMPLE_FIELDS=('code','sample_type','notes')
 SEALED_FILES=('foto_original.jpg','foto_resultado.json')
 MATCH_TOLERANCE_PX=1.0  # un centro revisado a menos de 1 px de una deteccion de la IA es esa misma colonia
-CSV_COLUMNS=(('fecha_analisis','analyzed_at'),('id_analisis','analysis_id'),('codigo_muestra','code'),('tipo_muestra','sample_type'),
+CSV_COLUMNS=(('version','review_number'),('fecha_analisis','analyzed_at'),('id_analisis','analysis_id'),('codigo_muestra','code'),('tipo_muestra','sample_type'),
     ('responsable','responsible'),('colonias_ia','automatic_count'),('colonias_especialista','specialist_count'),
     ('diferencia_especialista','specialist_difference'),('revisiones_especialista','specialist_reviews'),('revisado_por','reviewer'),
     ('colonias_usadas_ufc','count'),('origen_conteo_ufc','count_source'),('dilucion','dilution'),('volumen_sembrado_ml','volume_ml'),
@@ -218,6 +218,18 @@ class ResultStore:
             except ValueError:continue  # linea a medio escribir
         return out
 
+    def versions(self,analysis_id):
+        original=self._read(analysis_id,'foto_resultado.json')
+        path=self.root/analysis_id/'ufc_versiones.json'
+        saved=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+        legacy=self._read_optional(analysis_id,'ufc.json')
+        if legacy:saved.setdefault(str(legacy.get('review_number',0)),legacy)
+        versions=[{'review_number':0,'count':original['count'],'centers':original.get('detections',[]),'ufc':saved.get('0')}]
+        for i,review in enumerate(self.reviews(analysis_id),1):
+            number=review.get('review_number',i)
+            versions.append({**review,'review_number':number,'count':review['reviewed_count'],'ufc':saved.get(str(number))})
+        return versions
+
     def save_review(self,analysis_id,review:Review):
         original=self._read(analysis_id,'foto_resultado.json')
         w=original['image_size']['width'];h=original['image_size']['height']
@@ -234,6 +246,9 @@ class ResultStore:
             (folder/'revision.json').write_text(json.dumps(record,indent=2,ensure_ascii=False),encoding='utf-8')
             self._append_event(analysis_id,'revision',review.reviewer,
                                {k:record[k] for k in ('review_number','automatic_count','reviewed_count','difference','added','removed','note')})
+        previous=self._read_optional(analysis_id,'ufc.json')
+        if previous:
+            self.save_ufc(analysis_id,PlateUfc(**{**previous,'review_number':number}))
         return record
 
     def _specialist_summary(self,analysis_id):
@@ -251,17 +266,18 @@ class ResultStore:
         (self.root/analysis_id/'muestra.json').write_text(sample.model_dump_json(indent=2),encoding='utf-8')
 
     def save_ufc(self,analysis_id,data:PlateUfc):
-        """Calcula UFC con el conteo de la IA (oficial) y lo deja junto a la foto y en el historial.
-        La ultima revision de especialista se anota al lado como referencia; no cambia el calculo."""
+        """Calcula UFC con el conteo persistido de la versión seleccionada."""
         original=self._read(analysis_id,'foto_resultado.json')
-        count=original['count']
+        selected=next((v for v in self.versions(analysis_id) if v['review_number']==data.review_number),None)
+        if selected is None:raise ValueError('Revisión no encontrada')
+        count=selected['count']
         specialist=self._specialist_summary(analysis_id)
         dilution=Dilution(exponent=data.exponent,volume_ml=data.volume_ml,
                           plate_a=Plate(count=count,analysis_id=analysis_id),plate_b=Plate(count=data.duplicate_count))
         result=calcular_ufc(UfcInput(dilutions=[dilution],unit=data.unit,count_min=data.count_min,count_max=data.count_max))
         record={'analysis_id':analysis_id,'saved_at':_now(),
                 'analyzed_at':_analyzed_at(original,self.path(analysis_id,'foto_resultado.json')),
-                'count':count,'count_source':'ia','automatic_count':count,
+                'count':count,'count_source':'revisado' if data.review_number else 'ia','automatic_count':original['count'],
                 'specialist_count':specialist['reviewed_count'] if specialist else None,
                 'specialist_difference':specialist['difference'] if specialist else None,
                 'duplicate_source':'manual' if data.duplicate_count is not None else None,
@@ -275,10 +291,16 @@ class ResultStore:
             if changes or before is None:
                 self._append_event(analysis_id,'muestra',by,{'changes':changes,'initial':before is None})
             self._save_sample(analysis_id,data.sample)
+            version_path=self.root/analysis_id/'ufc_versiones.json'
+            versions=json.loads(version_path.read_text(encoding='utf-8')) if version_path.exists() else {}
+            old=self._read_optional(analysis_id,'ufc.json')
+            if old:versions.setdefault(str(old.get('review_number',0)),old)
+            versions[str(data.review_number)]=record
+            version_path.write_text(json.dumps(versions,ensure_ascii=False),encoding='utf-8')
             (self.root/analysis_id/'ufc.json').write_text(json.dumps(record,indent=2,ensure_ascii=False),encoding='utf-8')
             with open(self.root/HISTORY_LOG,'a',encoding='utf-8') as log:log.write(json.dumps(record,ensure_ascii=False)+'\n')
             self._append_event(analysis_id,'ufc',by,{'reported':result['reported'] if result else None,'unit':result['unit'] if result else None,
-                               'exponent':data.exponent,'volume_ml':data.volume_ml,'count':count,'duplicate_count':data.duplicate_count,
+                               'exponent':data.exponent,'volume_ml':data.volume_ml,'count':count,'review_number':data.review_number,'duplicate_count':data.duplicate_count,
                                'in_range':result['in_range'] if result else None})
         return record
 
@@ -310,6 +332,15 @@ class ResultStore:
             out.append({'analysis_id':ident,'analyzed_at':analyzed_at,'automatic_count':original.get('count'),
                         'reviewed_count':specialist['reviewed_count'] if specialist else None,'specialist':specialist,
                         'ufc':summary,'sample':sample,'integrity':integrity,'change_log':change_log})
+        expanded=[]
+        for item in out:
+            for v in self.versions(item['analysis_id']):
+                calculation=v.get('ufc')
+                expanded.append({**item,'review_number':v['review_number'],
+                    'reviewed_count':v['count'] if v['review_number'] else None,
+                    'specialist':({'reviewed_count':v['count'],'difference':v['count']-item['automatic_count'],'reviewer':v.get('reviewer'),'reviews':v['review_number']} if v['review_number'] else None),
+                    'ufc':({**calculation,**calculation['result']} if calculation else None)})
+        out=expanded
         out.sort(key=lambda item:item['analyzed_at'],reverse=True)
         return out[:limit]
 

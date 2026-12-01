@@ -11,6 +11,11 @@ def changes(analysis_id:str,results:ResultStore=Depends(get_results)):
     try:return results.changes(analysis_id)
     except ResultNotFound:raise HTTPException(404,'No encontrado') from None
 
+@router.get('/{analysis_id}/versiones')
+def versions(analysis_id:str,results:ResultStore=Depends(get_results)):
+    try:return results.versions(analysis_id)
+    except ResultNotFound:raise HTTPException(404,'No encontrado') from None
+
 @router.get('/{analysis_id}/{name}')
 def result_file(analysis_id:str,name:str,results:ResultStore=Depends(get_results)):
     try:return FileResponse(results.path(analysis_id,name),headers={'Cache-Control':'no-store'} if name.endswith(('.json','.jsonl')) else None)
@@ -27,4 +32,5 @@ def review(analysis_id:str,data:Review,results:ResultStore=Depends(get_results))
 def ufc(analysis_id:str,data:PlateUfc,results:ResultStore=Depends(get_results)):
     """Calcula UFC/mL o UFC/g de esta placa con el conteo de la IA y lo agrega al historial."""
     try:return results.save_ufc(analysis_id,data)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
     except ResultNotFound:raise HTTPException(404,'No encontrado') from None

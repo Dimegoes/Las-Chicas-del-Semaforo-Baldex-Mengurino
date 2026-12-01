@@ -67,12 +67,32 @@ class HistoryApiTests(unittest.TestCase):
             c.post(f'/results/{A}/ufc',json={'sample':{'code':'M-TEST','sample_type':'Agua','responsible':'Ana'},'exponent':2,'volume_ml':1,'unit':'g'})
             saved=c.get(f'/results/{A}/ufc.json').json()
             self.assertEqual((saved['exponent'],saved['count'],saved['specialist_count']),(2,40,41))
-            item=c.get('/history').json()[0]
+            item=next(i for i in c.get('/history').json() if i['review_number']==2)
             self.assertEqual((item['specialist']['reviews'],item['specialist']['reviewer'],item['specialist']['difference']),(2,'Ing. Luis',1))
             self.assertEqual(c.get(f'/results/{A}/revision.json').json()['review_number'],2)
         lines=(self.api/A/'revisiones.jsonl').read_text(encoding='utf-8').splitlines()
         self.assertEqual([json.loads(l)['reviewer'] for l in lines],['Dra. Ana','Ing. Luis'])
-        self.assertEqual(len((self.api/'historial.jsonl').read_text(encoding='utf-8').splitlines()),2)
+        self.assertEqual(len((self.api/'historial.jsonl').read_text(encoding='utf-8').splitlines()),3)
+
+    def test_versions_keep_counts_marks_and_ufc_separate(self):
+        fake_analysis(self.api,A,40)
+        with self.client() as c:
+            body={'sample':{'code':'M','sample_type':'Agua'},'exponent':1,'volume_ml':.1}
+            c.post(f'/results/{A}/ufc',json=body).raise_for_status()
+            for n in [80,75]:
+                marks=[{'x':i+1,'y':10,'r':5,'kind':'manual'} for i in range(n)]
+                c.post(f'/results/{A}/review',json={'reviewer':'Ana','centers':marks}).raise_for_status()
+            versions=c.get(f'/results/{A}/versiones').json()
+            self.assertEqual([v['count'] for v in versions],[40,80,75])
+            self.assertEqual([v['ufc']['result']['value'] for v in versions],[4000,8000,7500])
+            self.assertEqual(len(versions[1]['centers']),80)
+            self.assertEqual(versions[1]['centers'][0]['r'],5)
+            rec=c.post(f'/results/{A}/ufc',json={**body,'review_number':1,'exponent':2}).json()
+            self.assertEqual((rec['count'],rec['automatic_count'],rec['result']['value']),(80,40,80000))
+            self.assertEqual(c.post(f'/results/{A}/ufc',json={**body,'review_number':99}).status_code,400)
+            items=c.get('/history').json()
+            self.assertEqual([i['review_number'] for i in items],[0,1,2])
+            self.assertEqual([i['ufc']['value'] for i in items],[4000,80000,7500])
 
     def test_review_compares_against_ai_detections(self):
         detections=[{'x':10.5,'y':10.5},{'x':20,'y':20},{'x':30,'y':30}]
@@ -173,7 +193,7 @@ class HistoryApiTests(unittest.TestCase):
                 self.assertEqual(c.post(f'/results/{A}/review',json=body).status_code,422)
             r=c.post(f'/results/{A}/review',json={'centers':[{'x':10,'y':10}],'reviewer':' Valeria '})
             self.assertEqual(r.status_code,200,r.text)
-            row=list(csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))))[0]
+            row=list(csv.DictReader(io.StringIO(c.get('/history/csv').content.decode('utf-8-sig'))))[1]
             self.assertEqual((row['colonias_ia'],row['colonias_especialista'],row['diferencia_especialista'],row['revisado_por']),('12','1','-11','Valeria'))
             self.assertEqual((row['codigo_muestra'],row['ufc']),('',''))
             self.assertNotIn('advertencias',row)
@@ -209,8 +229,8 @@ class HistoryApiTests(unittest.TestCase):
             log=c.get(f'/results/{A}/cambios').json()
             self.assertEqual(log['chain'],'ok')
             events=log['events']
-            self.assertEqual([e['type'] for e in events],['analisis','muestra','ufc','ufc','muestra','ufc','revision'])
-            self.assertEqual([e['by'] for e in events],['IA','Ana','Ana','Ana','Rosa','Rosa','Luis'])
+            self.assertEqual([e['type'] for e in events],['analisis','muestra','ufc','ufc','muestra','ufc','revision','ufc'])
+            self.assertEqual([e['by'] for e in events],['IA','Ana','Ana','Ana','Rosa','Rosa','Luis','Rosa'])
             self.assertTrue(events[1]['data']['initial'])
             self.assertEqual(events[4]['data'],{'changes':{'code':['M-1','M-2']},'initial':False})
             self.assertEqual((events[6]['data']['reviewed_count'],events[6]['data']['note']),(1,'falta una'))

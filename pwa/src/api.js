@@ -57,6 +57,7 @@ export const api = {
     fd.append('file', file)
     return req(`/analyze?engine=${engine}`, { method: 'POST', body: fd })
   },
+  versions: (id) => req(`/results/${id}/versiones`),
   result: (id) => req(`/results/${id}/foto_resultado.json`),
   // Ultima revision de especialista. Es una auditoria: no cambia el conteo de la IA ni el UFC.
   savedReview: (id) => req(`/results/${id}/revision.json`).catch(() => null),

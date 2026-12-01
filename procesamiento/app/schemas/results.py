@@ -34,6 +34,7 @@ class Review(BaseModel):
 
 class PlateUfc(BaseModel):
     """Datos de la placa analizada. El conteo no viaja aqui: el servidor usa siempre el conteo de la IA."""
+    review_number:int=Field(default=0,ge=0)
     exponent:int=Field(ge=0,le=12)  # la placa corresponde a la dilucion 10^-exponent
     volume_ml:float=Field(gt=0,le=10,allow_inf_nan=False)
     unit:Literal['mL','g']='mL'

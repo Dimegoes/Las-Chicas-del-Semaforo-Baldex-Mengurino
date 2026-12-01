@@ -33,14 +33,14 @@ export function formError(form) {
   return ''
 }
 
-// Calculo de UFC de la placa analizada con el conteo de la IA (oficial). La ultima revision de especialista se muestra
-// como referencia y no entra al calculo; el servidor tambien calcula siempre con el conteo de la IA.
+// Cálculo con el conteo y los parámetros de la versión seleccionada.
 export default function UfcCalculator({ count, specialist, saved, onSave, sample, onSampleChange, saving }) {
   const [form, setForm] = useState(() => formFromRecord(saved))
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [dirty, setDirty] = useState(false)
+  useEffect(() => { if (saved && !dirty) setForm(formFromRecord(saved)) }, [saved])
   const invalid = formError(form)
 
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); setDirty(true) }
@@ -50,6 +50,7 @@ export default function UfcCalculator({ count, specialist, saved, onSave, sample
   useEffect(() => {
     if (invalid) { setPreview(null); return undefined }
     let alive = true
+    setPreview(null)
     const b = bodyFromForm(form)
     const t = setTimeout(() => {
       api.ufcPreview({
@@ -75,8 +76,8 @@ export default function UfcCalculator({ count, specialist, saved, onSave, sample
         <span className="ufc-icon"><Icon name="calc" size={22} /></span>
         <div>
           <h3 id="ufc-title">Cálculo de UFC</h3>
-          <p className="muted small">Conteo: <strong>{count}</strong> colonias (IA, oficial)</p>
-          {specialist && <p className="muted small">Revisión de especialista: {specialist.reviewed_count} colonias. Es una referencia y no entra al cálculo.</p>}
+          <p className="muted small">Conteo: <strong>{count}</strong> colonias</p>
+          {specialist && <p className="muted small">Revisión de especialista: {specialist.reviewed_count} colonias.</p>}
         </div>
       </div>
 
@@ -126,7 +127,7 @@ export default function UfcCalculator({ count, specialist, saved, onSave, sample
       </div>
 
       {upToDate && <p className="ok-note"><Icon name="check" size={18} /> Guardado en el historial · {fmtDateTime(saved.saved_at)}</p>}
-      {stale && <p className="warn small">El último cálculo guardado usó otro conteo ({saved.count} colonias). Vuelve a guardar para usar el de la IA.</p>}
+      {stale && <p className="warn small">El último cálculo guardado usó otro conteo ({saved.count} colonias). Vuelve a guardar para usar el de esta versión.</p>}
       {error && <p className="alert" role="alert">{error}</p>}
 
       <SampleFields sample={sample} onChange={onSampleChange} responsible={sample.responsible} disabled={busy || saving} />
