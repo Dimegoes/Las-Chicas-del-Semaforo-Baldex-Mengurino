@@ -172,7 +172,6 @@ export default function Result() {
               <label className="field">Clave de especialista
                 <input type="password" autoComplete="off" value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} disabled={busy} />
               </label>
-              <p className="small muted">Es distinta de la clave del link. La muestra la ventana del servidor al iniciar.</p>
               <div className="row">
                 <button className="primary" type="submit" disabled={!keyDraft.trim() || busy}>Verificar</button>
                 <button className="secondary" type="button" onClick={() => setUnlocking(false)} disabled={busy}>Cancelar</button>
