@@ -17,3 +17,12 @@ def access_key():
 def specialist_key():
     """CLAVE_ESPECIALISTA habilita la revision de especialista; sin ella cualquiera con acceso puede registrar revisiones."""
     return os.environ.get('CLAVE_ESPECIALISTA') or None
+
+def auth_settings():
+    """AUTH_MODE=cognito activa las cuentas (servidor en AWS); por defecto 'clave' (PC local y respaldo de emergencia)."""
+    from app.services.auth import AuthSettings
+    env=os.environ.get
+    return AuthSettings(mode=(env('AUTH_MODE') or 'clave').strip().lower(),region=env('COGNITO_REGION',''),
+                        user_pool_id=env('COGNITO_USER_POOL_ID',''),client_id=env('COGNITO_CLIENT_ID',''),
+                        domain=env('COGNITO_DOMAIN',''),lab_name=env('NAWIA_LABORATORIO') or 'Laboratorio UNALM',
+                        instance_id=env('NAWIA_INSTANCIA',''),power_url=env('NAWIA_URL_ENCENDER',''))

@@ -17,7 +17,7 @@ export function EngineStatus() {
 }
 
 export default function Home() {
-  const { name, setName } = useProfile()
+  const { name, setName, account, can } = useProfile()
   const [draft, setDraft] = useState('')
   const [recent, setRecent] = useState(null)
   const [error, setError] = useState('')
@@ -42,12 +42,12 @@ export default function Home() {
     </form>
   </section>
   return <section>
-    <div className="panel greeting"><img className="avatar" src="/brand/avatar.png" alt="Petri con su lupa" /><div><h1>¡Hola, {name}!</h1><p>¿Qué placa vemos hoy?</p></div><button className="change-name" onClick={() => setName('')}>Cambiar nombre</button></div>
+    <div className="panel greeting"><img className="avatar" src="/brand/avatar.png" alt="Petri con su lupa" /><div><h1>¡Hola, {name}!</h1><p>{account ? `${(account.role_names || []).join(', ')} · ${account.lab || ''}` : '¿Qué placa vemos hoy?'}</p></div>{!account && <button className="change-name" onClick={() => setName('')}>Cambiar nombre</button>}</div>
     <div className="columns">
-      <article className="panel feature stack"><h2>Nuevo conteo</h2><div className="row">
+      {can('analizar') ? <article className="panel feature stack"><h2>Nuevo conteo</h2><div className="row">
         <button className="primary" onClick={() => camera.current.click()}><Icon name="camera" />Tomar foto</button>
         <button className="secondary" onClick={() => gallery.current.click()}><Icon name="image" />Galería</button>
-      </div></article>
+      </div></article> : <article className="panel stack"><h2>Consulta</h2><p className="muted">Tu rol permite ver placas, conteos e historial. Para analizar fotos pide el rol Analista a la administración del laboratorio.</p></article>}
       <article className="panel stack"><div className="between"><h2>Últimos análisis</h2><Link className="link" to="/historial">Ver historial</Link></div>
         {error ? <p className="alert" role="alert">{error}</p> : recent === null ? <p className="muted">Cargando análisis…</p> : recent.length ? <ul className="history-list">{recent.map((item) => <li key={item.analysis_id}><HistoryRow item={item} /></li>)}</ul> : <p className="muted empty-history">Aún no hay análisis.</p>}
       </article>

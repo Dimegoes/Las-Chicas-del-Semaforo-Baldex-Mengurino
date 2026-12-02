@@ -1,6 +1,7 @@
 from fastapi import APIRouter,Depends,File,HTTPException,UploadFile
 from app.config import MAX_BYTES
-from app.dependencies import get_engines,get_results
+from app.dependencies import get_engines,get_results,require
+from app.services.auth import User
 from app.services.engines import EngineService,EngineUnavailable
 from app.services.images import InvalidPhoto,decode_photo
 from app.services.results import ResultStore,SequenceExhausted
@@ -8,7 +9,8 @@ router=APIRouter(tags=['Analisis'])
 
 @router.post('/analyze')
 async def analyze(file:UploadFile=File(...),engine:str='auto',
-                  engines:EngineService=Depends(get_engines),results:ResultStore=Depends(get_results)):
+                  engines:EngineService=Depends(get_engines),results:ResultStore=Depends(get_results),
+                  user:User=Depends(require('analizar'))):
     try:engine=engines.resolve(engine)
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
     except EngineUnavailable as exc:raise HTTPException(503,str(exc)) from exc
@@ -20,7 +22,7 @@ async def analyze(file:UploadFile=File(...),engine:str='auto',
     try:ident,folder=results.new_folder()
     except SequenceExhausted as exc:raise HTTPException(409,str(exc)) from exc
     result=await engines.analyze(bgr,engine,folder)
-    results.seal(ident)  # huellas SHA-256 de la foto y del resultado de la IA, para detectar ediciones posteriores
+    results.seal(ident,uploaded_by=user.name if user.authenticated else None)  # huellas SHA-256 de la foto y del resultado de la IA
     result['analysis_id']=ident
     result['engine']=engine
     result['annotated_url']=f'/results/{ident}/foto_conteo.jpg'

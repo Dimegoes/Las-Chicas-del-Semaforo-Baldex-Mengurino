@@ -11,7 +11,8 @@ export function useApiHealth() {
     let alive = true
     const check = () => api.health()
       .then((h) => alive && setHealth({ status: 'ok', ...h }))
-      .catch((e) => alive && setHealth({ status: e instanceof AccessDenied ? 'denied' : 'offline' }))
+      // Se conserva el modo de ingreso conocido: un corte breve no debe cambiar la pantalla de login.
+      .catch((e) => alive && setHealth((prev) => ({ status: e instanceof AccessDenied ? 'denied' : 'offline', auth: prev.auth })))
     check()
     const t = setInterval(check, 15000)
     return () => { alive = false; clearInterval(t) }

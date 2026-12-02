@@ -1,7 +1,9 @@
 ÑawIA — SEGURIDAD, GUARDADO DE DATOS Y CÓMO ESCALARÍA A VARIOS LABORATORIOS
 ==========================================================================
-Fecha: 30/11/2026. Para explicar en la feria. Las partes 1 a 4 describen lo que YA está
-en el código. Las partes 5 a 8 son el diseño para crecer: NO están implementadas.
+Fecha: 30/11/2026, revisado el 01/12/2026. Para explicar en la feria. Las partes 1 a 4 describen lo
+que YA está en el código. Las partes 5 a 8 son el diseño para crecer: NO están implementadas.
+El plan detallado y vigente (roles de la app y roles de AWS, operación sin la PC de Diego, fases,
+costos) está en PLAN_INTEGRACION_AWS_Y_ROLES.txt: donde este archivo y ese difieran, manda ese.
 
 
 1. QUÉ HAY HOY (DEMO PARA LA FERIA)
@@ -9,9 +11,13 @@ en el código. Las partes 5 a 8 son el diseño para crecer: NO están implementa
 - Un laboratorio y un servidor: una PC con Windows (INICIAR.cmd) o una instancia en AWS.
 - La IA da el conteo OFICIAL. Nadie lo puede modificar desde la app.
 - Un especialista puede registrar su propio conteo como AUDITORÍA. Queda al lado del de la IA
-  ("IA: 42 · Especialista: 43 · Diferencia: +1") y no cambia el conteo ni el UFC.
+  ("IA: 42 · Especialista: 43 · Diferencia: +1") y no cambia el conteo de la IA.
+- Versiones (desde el 30/11): el original de la IA es la versión 0, la OFICIAL ("Original · IA
+  (oficial)"). Cada revisión de especialista es otra versión con su propio cálculo de UFC; el
+  Excel tiene una fila por versión. Ninguna revisión cambia la versión 0.
 - Dos claves:
-    * Clave de acceso: va dentro del link y del QR. Sirve para usar la app.
+    * Clave de acceso: va dentro del link y del QR. Sirve para usar la app. Si se abre la dirección
+      sin el link, la app muestra un campo para escribirla.
     * Clave de especialista: distinta, NO va en el link. Solo la tiene quien audita.
 - Al activar la edición de especialista aparece un aviso. Al guardar, la app pide un comentario
   (recomendado, no obligatorio).
@@ -153,14 +159,23 @@ Cada laboratorio solo ve sus propios datos (aislamiento por laboratorio).
   y roles                                                 grupo. (AWS IAM se usa para el equipo
                                                           técnico que administra la nube, no para
                                                           los usuarios de la app.)
-  App (PWA)                      S3 + CloudFront          Archivos de la app con HTTPS y dominio propio
-  API                            ECS Fargate o EC2        La misma API de hoy, detrás de un balanceador
+  App (PWA)                      S3 + CloudFront (fase 2) Archivos de la app con HTTPS y dominio propio.
+                                                          Mientras us-east-1 esté bloqueado por la
+                                                          organización: Caddy en el mismo EC2 (como hoy)
+  API                            EC2 (fases 0-1);         La misma API de hoy; Fargate solo para la API
+                                 Fargate (fase 2)         sin IA cuando haya cola de GPU
   Análisis con IA                Cola SQS + EC2 con GPU   Las fotos esperan en una cola y servidores con
                                  (bajo demanda o Spot)    GPU las procesan; se apagan si no hay trabajo
   Fotos y resultados             S3 con versionado y      Object Lock impide borrar o sobrescribir durante
                                  Object Lock + KMS        el tiempo de retención; KMS cifra cada archivo
-  Datos (placas, muestras, UFC,  RDS PostgreSQL           Búsquedas, filtros y reportes. La tabla de
-  revisiones, auditoría)                                  auditoría solo admite agregar filas
+  Datos (placas, muestras, UFC,  Amazon DynamoDB          Casi US$ 0 y sin servidor. La tabla de
+  revisiones, auditoría)         (decidido 01/12; antes   auditoría solo admite agregar: el rol del
+                                 decía RDS PostgreSQL)    servidor no tiene permiso de modificar ni borrar.
+                                                          PostgreSQL/Athena solo si los reportes lo piden
+  Operación (encender, apagar,   Invitación al proyecto   Las operadoras manejan el servidor desde la
+  actualizar) sin la PC de       (AWS Settings) + SSM +   consola o el celular, sin SSH ni la PC de
+  Diego                          EventBridge Scheduler;   Diego. Límite de gasto como tope (ver
+                                 panel propio en fase 1   PLAN_INTEGRACION_AWS_Y_ROLES.txt)
   Anclaje de la cadena           S3 Object Lock           Cada día se guarda la huella final de cada
                                                           cadena en un lugar que ni el administrador
                                                           puede alterar
@@ -174,10 +189,14 @@ vencen solos.
 
 7. RUTA PARA LLEGAR AHÍ DESDE LO QUE HAY HOY
 -------------------------------------------
+Paso 0. Operación sin la PC de Diego: invitar a las operadoras al proyecto de AWS (encender,
+        apagar, actualizar desde la consola o CloudShell), SSM en vez de SSH, límite de gasto y
+        horario de encendido.
 Paso 1. Cuentas reales (Cognito). El nombre firmado sale de la cuenta, ya no de lo que se escribe
         al entrar. Las claves de acceso y de especialista se reemplazan por roles.
 Paso 2. Fotos y resultados a S3 con Object Lock. El contenido de cambios.jsonl pasa a una tabla
-        de auditoría en PostgreSQL, conservando las mismas huellas.
+        de auditoría en DynamoDB, conservando las mismas huellas.
+        (Pasos 1 y 2 = "Fase 1" en PLAN_INTEGRACION_AWS_Y_ROLES.txt, ~2 semanas.)
 Paso 3. Cola de análisis y servidores con GPU bajo demanda: varios usuarios a la vez, sin esperar
         a que termine la foto de otro.
 Paso 4. Varios laboratorios: cada dato lleva el código del laboratorio, con cupos de cuentas y

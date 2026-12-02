@@ -54,6 +54,11 @@ HORA_APAGADO=23:00
 ZONA=America/Lima
 MINUTOS_INACTIVIDAD=60
 EOF
+# Horarios en que NO se apaga por inactividad (ej. la feria). Lineas "AAAA-MM-DD HH:MM HH:MM" en hora de Lima.
+[ -f "$ETC/ventanas-encendido" ] || cat > "$ETC/ventanas-encendido" <<'EOF'
+# Feria de proyectos UNALM (la instancia se enciende sola a las 07:30 con EventBridge Scheduler)
+2026-12-04 07:00 14:30
+EOF
 chmod 700 "$ETC"; chmod 600 "$ETC"/*
 
 if [ "${NAWIA_SIN_SERVICIOS:-0}" = "1" ]; then
@@ -72,6 +77,8 @@ Wants=network-online.target
 User=$USUARIO
 WorkingDirectory=$PROC
 EnvironmentFile=$ETC/nawia.env
+# Cuentas (Cognito): lo escribe deploy/aws/cuentas.ps1. Sin este archivo se usa la clave de acceso.
+EnvironmentFile=-$ETC/cuentas.env
 ExecStart=$PROC/.venv-neural/bin/python -X utf8 -m uvicorn api:app --host 127.0.0.1 --port 8000 --log-level warning
 Restart=on-failure
 RestartSec=5
@@ -99,7 +106,8 @@ IP=$(curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/lates
 DOMINIO="${IP//./-}.sslip.io"
 # Dominio propio (ej. nawia.xyz) si se configuro con "sudo nawia-dominio-propio <dominio>"; su DNS debe apuntar a esta IP.
 [ -s /etc/nawia/dominio-propio ] && DOMINIO=$(cat /etc/nawia/dominio-propio)
-SITIO=$DOMINIO
+# Con dominio propio, <ip>.sslip.io sigue funcionando como respaldo (cada nombre tiene su propio certificado).
+SITIO=$DOMINIO; [ "$DOMINIO" = "${IP//./-}.sslip.io" ] || SITIO="$DOMINIO, ${IP//./-}.sslip.io"
 if [ -f /etc/nawia/solo-http ]; then
   # Plan B si el certificado falla: HTTP simple en el puerto 80 (la app funciona; no se puede "instalar" la PWA).
   SITIO=:80
@@ -148,6 +156,9 @@ echo "  Servicios: nawia=$(systemctl is-active nawia)  caddy=$(systemctl is-acti
 . /etc/nawia/apagado.conf
 if [ -f /etc/nawia/mantener-encendido ]; then echo "  Apagado automatico: DESACTIVADO (sudo nawia-mantener-encendido no)"
 else echo "  Apagado automatico: $HORA_APAGADO ($ZONA) y tras $MINUTOS_INACTIVIDAD min sin uso"; fi
+if grep -q '^AUTH_MODE=cognito' /etc/nawia/cuentas.env 2>/dev/null; then
+  echo "  Cuentas: ACTIVADAS (se entra con correo y contrasena; para volver a la clave: sudo nawia-cuentas no)"
+fi
 echo -n "  Modelo: "; curl -s -H "X-Clave: $K" http://127.0.0.1:8000/health || echo "todavia cargando (espera 1-2 minutos)"
 echo
 EOF
@@ -184,6 +195,23 @@ echo "El certificado HTTPS tarda 10-60 s la primera vez (ver: sudo journalctl -u
 EOF
 chmod 755 /usr/local/bin/nawia-dominio-propio
 
+cat > /usr/local/bin/nawia-cuentas <<'EOF'
+#!/bin/bash
+# Uso: sudo nawia-cuentas si  -> entrar con cuentas (Cognito; requiere /etc/nawia/cuentas.env de cuentas.ps1)
+#      sudo nawia-cuentas no  -> respaldo de emergencia: volver a la clave de acceso del link
+set -euo pipefail
+F=/etc/nawia/cuentas.env
+[ -s "$F" ] || { echo "Falta $F: ejecuta deploy/aws/cuentas.ps1 con la instancia encendida."; exit 1; }
+case "${1:-}" in
+  si) sed -i 's/^AUTH_MODE=.*/AUTH_MODE=cognito/' "$F" ;;
+  no) sed -i 's/^AUTH_MODE=.*/AUTH_MODE=clave/' "$F" ;;
+  *) echo "uso: sudo nawia-cuentas si|no"; exit 2 ;;
+esac
+systemctl restart nawia
+echo "Listo ($(grep ^AUTH_MODE= "$F")). La app tarda 1-2 min en volver."
+EOF
+chmod 755 /usr/local/bin/nawia-cuentas
+
 echo "== Apagado automatico (ahorro)"
 cat > /usr/local/bin/nawia-autoapagado <<'EOF'
 #!/bin/bash
@@ -199,6 +227,13 @@ case "${1:-}" in
     shutdown -h +1 "NawIA: apagado nocturno" ;;
   inactividad)
     [ "${MINUTOS_INACTIVIDAD:-0}" -gt 0 ] || exit 0
+    if [ -f /etc/nawia/ventanas-encendido ]; then
+      HOY=$(TZ="$ZONA" date +%F); HORA=$(TZ="$ZONA" date +%H:%M)
+      while read -r DIA DESDE HASTA; do
+        case "$DIA" in ''|'#'*) continue ;; esac
+        if [ "$DIA" = "$HOY" ] && [[ ! "$HORA" < "$DESDE" ]] && [[ "$HORA" < "$HASTA" ]]; then exit 0; fi
+      done < /etc/nawia/ventanas-encendido
+    fi
     LIMITE=$((MINUTOS_INACTIVIDAD*60))
     ENCENDIDA=$(cut -d. -f1 /proc/uptime)
     [ "$ENCENDIDA" -lt "$LIMITE" ] && exit 0

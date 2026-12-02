@@ -10,11 +10,16 @@ QUE HAY MONTADO
   se enciende a mano con encender.ps1 cuando se necesite. Apagada no cobra CPU/GPU.
 - Todo lleva la etiqueta Proyecto=nawia para encontrarlo y borrarlo.
 
-REGION: la cuenta esta dentro de una AWS Organization cuya politica (SCP) BLOQUEA us-east-1
-("explicit deny in a service control policy"). No es falta de verificacion: usar us-east-2.
-En us-east-2 la politica SI permite m7i-flex.large, g4dn.xlarge y g6.xlarge (comprobado con --dry-run).
-Ojo: en una cuenta dentro de una organizacion, la factura la paga la cuenta administradora de la
-organizacion y los creditos gratuitos se pierden al unirse a ella. Confirmar quien paga.
+TIPO DE CUENTA Y REGION: la cuenta es un "proyecto" de la nueva experiencia de AWS (alta de 2026).
+AWS crea y administra una organizacion propia del alta con politicas (SCP) que asignan la region
+(aqui us-east-2, Ohio) y BLOQUEAN EC2 en us-east-1. No es un tercero ni falta de verificacion; paga
+la tarjeta del dueno. En us-east-2 se permiten m7i-flex.large, g4dn.xlarge y g6.xlarge (--dry-run).
+- AWS Organizations no abre ("available with advanced features"): es normal, no hace falta.
+- NO activar "advanced features" por ahora: es irreversible y elimina el limite de gasto.
+- Poner un LIMITE DE GASTO del proyecto en AWS Settings (minimo US$ 20/mes): al llegar, AWS pausa
+  el proyecto. Si se deja pausado 90 dias sin accion, AWS borra los datos.
+- Para que las chicas enciendan/apaguen sin esta PC: invitarlas por correo en AWS Settings (ver
+  docs/PLAN_INTEGRACION_AWS_Y_ROLES.txt). Los usuarios IAM aqui no sirven para entrar a la consola.
 
 LOS SCRIPTS (PowerShell, desde la carpeta del repositorio)
 ----------------------------------------------------------
@@ -24,6 +29,9 @@ LOS SCRIPTS (PowerShell, desde la carpeta del repositorio)
   .\deploy\aws\apagar.ps1       apaga ya (sin borrar nada).
   .\deploy\aws\actualizar.ps1   sube la ultima version del repositorio al servidor (sin perder datos).
   .\deploy\aws\dominio.ps1      pone o quita un dominio propio en el servidor encendido.
+  .\deploy\aws\cuentas.ps1      cuentas con login (Cognito), roles, cuentas de prueba, rol de IAM del
+                                servidor y encendido de la feria; con la instancia encendida, ademas
+                                activa las cuentas en el servidor. Se puede repetir sin perder nada.
   .\deploy\aws\eliminar.ps1     muestra lo que borraria; con -Confirmar lo borra todo;
                                 con -Confirmar -SoloInstancia conserva IP, grupo y clave SSH.
 Si PowerShell bloquea un script: powershell -ExecutionPolicy Bypass -File .\deploy\aws\<script>.ps1
@@ -70,6 +78,8 @@ Pasos (los 2 primeros los hace el dueno de la cuenta en la consola web):
 
 NOMBRE BONITO PARA LA PRESENTACION (en vez de 13-185-77-75.sslip.io)
 -------------------------------------------------------------------
+ELEGIDO (01/12): https://nawia-unalm.duckdns.org (DuckDNS, gratis). Route 53 rechazo el registro de
+nawia-unalm.click. Con dominio propio, el servidor sigue atendiendo <ip>.sslip.io como respaldo.
 Un dominio no se alquila por 10 dias: el minimo es 1 ano. Opciones:
   a) GRATIS: DuckDNS (duckdns.org). Entrar con GitHub o Google, crear el subdominio "nawia" (si esta
      libre) y poner la IP elastica. Queda https://nawia.duckdns.org
@@ -90,9 +100,23 @@ DENTRO DE LA INSTANCIA (ssh -i deploy\aws\nawia-ssh.pem ubuntu@<ip>)
   sudo nawia-enlaces                          link, claves, estado y apagado automatico
   sudo nawia-mantener-encendido si|no         desactiva o activa el apagado automatico
   sudo nawia-nueva-clave-especialista         cambia la clave de especialista
+  sudo nawia-cuentas si|no                    cuentas con login, o vuelta a la clave (emergencia)
   sudo journalctl -u nawia -f                 registro de la app
   sudo journalctl -u caddy -f                 registro de HTTPS
   sudo tail -f /var/log/nawia-instalacion.log progreso de la primera instalacion
+Sin SSH: consola > EC2 > nawia > Conectar > Session Manager (usa el rol nawia-servidor).
+
+CUENTAS (COGNITO) Y FERIA
+-------------------------
+Orden para activar las cuentas en el servidor:
+  1. .\deploy\aws\encender.ps1
+  2. .\deploy\aws\actualizar.ps1 -Repo <repo> -Rama <rama con las cuentas>  (o la rama oficial ya fusionada)
+  3. .\deploy\aws\cuentas.ps1                escribe /etc/nawia/cuentas.env y reinicia la app
+  4. .\deploy\aws\dominio.ps1 -Dominio nawia-unalm.duckdns.org
+Contrasenas de las cuentas de prueba: solo en deploy\aws\cuentas-prueba.txt (ignorado por git).
+Cuentas reales: en la app, pestana Laboratorio (rol admin_lab), o cuentas.ps1 -Admins "correo1,correo2".
+Feria: EventBridge Scheduler "nawia-feria-encender" enciende el 04/12/2026 a las 07:30 (Lima) y el
+servidor no se apaga por inactividad de 07:00 a 14:30 ese dia (/etc/nawia/ventanas-encendido).
 
 RESPALDO ANTES DE BORRAR
 ------------------------

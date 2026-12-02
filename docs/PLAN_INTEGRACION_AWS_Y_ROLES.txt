@@ -1,0 +1,227 @@
+ÑawIA — PLAN DE INTEGRACIÓN EN AWS CON ROLES Y OPERACIÓN SIN LA PC DE DIEGO
+==========================================================================
+Fecha: 01/12/2026 (revisado tras confirmar el tipo de cuenta). Análisis y plan; NO implementado.
+AVISO: la base de datos se reconsideró a PostgreSQL (Aurora Serverless v2) y los roles se ajustaron
+(rol calidad, estado "liberado"). Ver DECISIONES_Y_PLAN_DE_TRABAJO.txt, que manda sobre este archivo.
+Reemplaza y ordena lo dicho en ESCALABILIDAD_Y_SEGURIDAD.txt (partes 5-7) y en
+PRODUCTO_REAL_PRIMERA_IMPLEMENTACION.txt. Donde se contradigan, manda ESTE archivo.
+
+
+0. DECISIONES
+-------------
+1. La cuenta es un "proyecto" de la NUEVA EXPERIENCIA DE AWS (alta de setiembre de 2026). AWS
+   administra la organización y sus reglas (SCP); paga la tarjeta de Diego. No hay terceros.
+2. Dos clases de roles que no se mezclan: ROLES DE LA APP (personas del laboratorio, Amazon
+   Cognito) y ROLES DE AWS (quién opera la infraestructura).
+3. Las chicas NO crean cuentas de AWS: Diego las INVITA POR CORREO al proyecto (AWS Settings).
+   Entran a la consola web o a la app móvil de AWS y encienden/apagan sin la PC de Diego.
+4. Protección de gasto: LÍMITE DE GASTO del proyecto (mínimo US$ 20/mes). Al llegar, AWS pausa el
+   proyecto. Es la red de seguridad para el presupuesto.
+5. NO activar "advanced features" por ahora: es irreversible y elimina el límite de gasto. Los
+   permisos finos se logran con un panel propio (Fase 1), sin activarlo.
+6. Datos de la app: DynamoDB (datos y auditoría) + S3 (fotos). Región: la asignada, us-east-2.
+7. Orden: Fase 0 (operación sin PC, ~medio día, US$ 0) antes de la feria; Fase 1 (cuentas y
+   datos reales, ~2 semanas) después.
+
+
+1. LO QUE IMPLICA LA "NUEVA EXPERIENCIA DE AWS" (verificado en la documentación de AWS)
+-------------------------------------------------------------------------------------
+  Tema                       Cómo funciona en tu cuenta (proyecto)
+  -------------------------  ------------------------------------------------------------------------
+  Organización y SCP         Se crearon con el alta (la cuenta administradora 228537130607 es parte de
+                             tu alta, no de un tercero) y las administra AWS mientras no se activen
+                             "advanced features". Por eso AWS Organizations no abre.
+  Región                     Asignada según los datos de contacto (aquí us-east-2, Ohio). Comprobado:
+                             EC2 en us-east-1 está bloqueado; en us-east-2 se permiten m7i-flex.large,
+                             g4dn.xlarge y g6.xlarge (prueba --dry-run, sin crear nada).
+  Equipo                     Se invita por correo desde AWS Settings. Cada invitado tiene acceso de
+                             ADMINISTRADOR del proyecto, pero NO puede cambiar el límite de gasto ni
+                             hacer ciertas acciones de facturación.
+  Usuarios IAM               Se pueden crear, pero SOLO para acceso programático (CLI/scripts), NO
+                             para entrar a la consola.
+  Límite de gasto            Con plan de pago: tope mensual por proyecto (desde US$ 20). Avisa antes;
+                             al llegar PAUSA el proyecto (deja de poder encender o crear). Se reanuda
+                             subiendo el límite. Si un proyecto queda pausado 90 días sin acción, AWS
+                             borra sus datos.
+  Servicios incluidos        Cognito, S3, DynamoDB, Lambda, EventBridge, Systems Manager, CloudShell,
+                             CloudTrail, Route 53, CloudFront, ACM, IAM (con límites puntuales).
+  Servicios NO incluidos     AWS Organizations, IAM Identity Center, Control Tower, GuardDuty, Security
+  (salvo advanced features)  Hub, entre otros.
+  "Activate advanced         Irreversible. Diego pasa a administrar la organización, se crea IAM
+  features"                  Identity Center (usuarios con permisos finos), puede escribir sus propias
+                             SCP; SE ELIMINA el límite de gasto y no se puede volver a crear; aparecen
+                             Budgets y Cost Explorer. Recomendado solo para el producto real con
+                             varios usuarios y control de costos propio.
+
+
+2. REVISIÓN CRÍTICA DE ESCALABILIDAD_Y_SEGURIDAD.txt
+---------------------------------------------------
+  Punto                                 Estado      Comentario
+  ------------------------------------  ----------  ---------------------------------------------------
+  Partes 1-4 (lo que hay hoy)           Vigente     Se agregaron el campo de clave de acceso (01/12) y
+                                                    las versiones de Baldex (la oficial es la de la IA).
+  Parte 5 (5 roles y matriz)            Vigente     Son los ROLES DE LA APP (Cognito). Los ROLES DE AWS
+                                                    están en la parte 3 de este archivo.
+  Parte 6: "RDS PostgreSQL"             CAMBIA      DynamoDB: casi US$ 0, sin servidor y el "solo agregar"
+                                                    se impone con IAM. PostgreSQL solo si los reportes
+                                                    lo exigen (fase 2+).
+  Parte 6: "S3 + CloudFront" para app   POSPUESTO   Funciona en la cuenta, pero no hace falta en la fase
+                                                    1: la app la sirve Caddy en el mismo EC2 (como hoy).
+  Parte 6: "ECS Fargate o EC2"          DECIDIDO    EC2 en fases 0-1 (la IA necesita GPU); Fargate solo
+                                                    para la API sin IA en fase 2.
+  Parte 7 (ruta)                        AJUSTADO    Paso 0 (operación sin PC) y Fase 1 = S3 + DynamoDB +
+                                                    Cognito.
+  Lo que NO tenía                       AGREGADO    Quién opera la infraestructura, límite de gasto,
+                                                    acceso sin SSH, tipo de cuenta de AWS.
+
+
+3. LOS DOS TIPOS DE ROLES
+-------------------------
+3.A ROLES DE LA APP (personas del laboratorio) — Amazon Cognito, grupos
+  admin_general   crea laboratorios y cupos (fase 2, varios laboratorios)
+  admin_lab       crea y desactiva cuentas de su laboratorio, asigna roles
+  especialista    registra revisiones (auditoría) firmadas
+  analista        foto, análisis con IA, datos de muestra, UFC
+  lector          solo ve y descarga Excel/PDF con imágenes y anotaciones
+  (Matriz completa en ESCALABILIDAD_Y_SEGURIDAD.txt, parte 5.)
+
+3.B ROLES DE AWS (quién maneja la infraestructura)
+  Quién             Cómo entra                    Puede                          Límite / protección
+  ----------------  ----------------------------  -----------------------------  -----------------------------
+  Diego (dueño)     raíz con MFA + nawia-admin    todo; límite de gasto y        raíz solo para facturación y
+                    (CLI)                         facturación                    emergencias
+  Chicas            invitación por correo         administrar el proyecto        no cambian el límite de gasto;
+  (operadoras)      (AWS Settings); consola web   (en la práctica: encender,     acuerdo escrito de qué tocar;
+                    o app móvil de AWS            apagar, CloudShell)            límite de gasto como tope
+  Servidor EC2      rol de instancia              órdenes de SSM; en fase 1:     no puede borrar datos ni
+                    "nawia-servidor"              S3 y DynamoDB (solo agregar)   auditoría
+  Panel / horarios  rol de Lambda o de            encender/apagar SOLO la        todo lo demás
+                    EventBridge Scheduler         instancia Proyecto=nawia
+
+Por qué no permisos finos (solo encender/apagar) desde ya: en esta modalidad los invitados son
+administradores del proyecto y los usuarios IAM no entran a la consola. Las dos formas de tener
+permisos finos son:
+  a) Panel propio "Encender / Apagar / Estado" (Lambda) con su propio acceso: permisos finos SIN
+     activar nada. Se hace en la Fase 1 junto con Cognito (el panel usa las mismas cuentas).
+  b) Activar advanced features e IAM Identity Center con un permiso "NawiaOperadora". Irreversible y
+     sin límite de gasto: solo para el producto real.
+
+
+4. OPERAR SIN LA PC DE DIEGO (FASE 0)
+-------------------------------------
+  Paso                                   Quién    Cómo                                         Costo
+  -------------------------------------  -------  -------------------------------------------  ------
+  1. Límite de gasto del proyecto        Diego    AWS Settings > límite mensual (ej. US$ 20)    US$ 0
+  2. Invitar a las chicas                Diego    AWS Settings > invitar por correo             US$ 0
+  3. Encender / apagar desde el celular  Chicas   App "AWS Console" o web > región Ohio > EC2   US$ 0
+                                                  > instancia "nawia" > Iniciar / Detener
+  4. Ver el link                         Chicas   El link no cambia (IP fija). En la app se      US$ 0
+                                                  escribe la clave de acceso si hace falta
+  5. Scripts sin PC (actualizar, etc.)   Chicas o CloudShell (terminal en el navegador, ya trae  US$ 0
+                                         Diego    AWS CLI, git y PowerShell)
+  6. Horario de la feria (opcional)      Diego    EventBridge Scheduler: encender 8:00, apagar  ~US$ 0
+                                                  19:00 ese día
+
+Cambios técnicos de la Fase 0 (no tocan la app):
+  1. Rol de instancia "nawia-servidor" con AmazonSSMManagedInstanceCore (las imágenes de Ubuntu y la
+     de GPU ya traen el agente de SSM).
+  2. actualizar.ps1 y dominio.ps1 por SSM en vez de SSH: funcionan desde CloudShell sin archivo .pem.
+     Después se cierra el puerto 22.
+  3. encender.ps1 / apagar.ps1 ya funcionan desde CloudShell tal cual.
+  4. Guía de 1 página para las chicas: qué tocar (iniciar, detener, CloudShell) y qué NO (terminar
+     instancias, cambiar tipo, crear recursos).
+  Esfuerzo: ~medio día. Costo: US$ 0.
+
+
+5. ARQUITECTURA CON ROLES INCLUIDOS (FASE 1: PRODUCTO PILOTO, UN LABORATORIO)
+----------------------------------------------------------------------------
+  Personas del laboratorio                         Operadoras (chicas) y Diego
+  (Cognito: analista, especialista, lector,        consola / CloudShell / panel propio
+   admin_lab)                                              │
+        │ login (correo + contraseña + MFA)                ▼
+        ▼                                          EC2 (start/stop por etiqueta) ── SSM (acciones)
+  ┌─────────── https://nawia-unalm.<dominio> ──────────────┐
+  │ Caddy (HTTPS) ─► App (PWA) + API (FastAPI) + IA (GPU)  │  EC2 con rol "nawia-servidor"
+  └───────┬──────────────────┬─────────────────────────────┘
+          │ token de Cognito │ (sin claves guardadas: el rol da los permisos)
+          ▼                  ▼
+   verifica firma y     S3 privado (fotos)            DynamoDB
+   grupo del usuario    versionado + Object Lock      "analisis" (datos, versiones, UFC)
+                        s3://.../unalm/A0001/...      "eventos" (auditoría, solo agregar)
+  Alrededor: CloudTrail (quién hizo qué en AWS) · límite de gasto · apagado automático.
+
+Plan de integraciones (cada una con su prueba):
+  #  Integración                    Qué hace                                Esfuerzo  Prueba
+  -  -----------------------------  --------------------------------------  --------  -------------------------------
+  1  PWA <-> Cognito                login de AWS (OIDC con PKCE), guarda    1 día     login, cierre de sesión, token
+                                    y renueva el token                                vencido
+  2  API <-> Cognito                verifica la firma del token (JWKS) y    0,5 día   token falso o vencido = 401; grupo
+                                    lee grupos; cada ruta exige un grupo              sin permiso = 403
+  3  Firma real                     by/reviewer/responsable salen del       0,5 día   el nombre escrito ya no existe
+                                    token; se borran nombre y claves
+  4  API <-> S3                     fotos y resultados al bucket; la app    1,5 días  enlace que vence; intento de borrar
+                                    los ve con enlaces firmados                       = denegado
+  5  API <-> DynamoDB               datos y auditoría; "eventos" con        1,5 días  cadena de huellas igual que hoy;
+                                    PutItem condicional (solo agregar)                Update/Delete = denegado por IAM
+  6  Migración                      carpetas actuales -> S3 + DynamoDB      0,5 día   mismos conteos y UFC antes y después
+  7  Infraestructura como código    pool, grupos, bucket, tablas, roles     1 día     crear y borrar todo en un proyecto
+                                    (CloudFormation)                                  de prueba
+  8  Panel encender/apagar          Lambda + URL, acceso con Cognito        1 día     un lector no puede encender; una
+     (permisos finos sin advanced)  (grupo operador o admin_lab)                      operadora sí
+  9  Respaldos y alertas            PITR en DynamoDB, CloudTrail            0,5 día   restaurar una tabla de prueba
+  Total Fase 1: ~8 a 9 días de trabajo (1,5 a 2 semanas).
+Qué NO se programa en la Fase 1: pantalla propia de administración de cuentas (se usa la consola
+de Cognito), varios laboratorios, cola de análisis, reportes PDF.
+
+
+6. FASE 2-3 (ROBUSTA, VARIOS LABORATORIOS) — RESUMEN
+---------------------------------------------------
+  - Laboratorio como atributo de cada usuario y dato; admin_general con pantalla de cupos.
+  - Cola SQS + GPU que se encienden con la cola (Spot); API sin IA en Fargate.
+  - App en S3 + CloudFront + WAF; anclaje diario de las huellas en S3 con Object Lock; PDF.
+  - Aquí sí conviene "advanced features": IAM Identity Center para el equipo técnico, SCP propias y
+    Budgets en lugar del límite de gasto. Decisión irreversible: tomarla al pasar a producción.
+  - Proyectos separados por ambiente (prueba y producción) dentro de la misma cuenta raíz.
+
+
+7. SEGURIDAD (LO QUE UN EVALUADOR EXIGENTE REVISARÍA)
+----------------------------------------------------
+  - Mínimo privilegio donde la plataforma lo permite: el servidor, el panel y los horarios tienen
+    roles acotados; las personas del laboratorio no pueden encender ni apagar servidores.
+  - Riesgo aceptado en Fase 0: las chicas invitadas son administradoras del proyecto. Mitigación:
+    límite de gasto (no pueden cambiarlo), guía escrita, CloudTrail (queda registro de quién hizo
+    qué) y, en Fase 1, el panel con permisos finos para el día a día.
+  - MFA en la raíz y en las cuentas de Cognito de admin_lab y especialista.
+  - Sin SSH ni .pem (SSM con registro de comandos).
+  - "Nada se borra" garantizado por AWS en la Fase 1 (Object Lock + IAM sin Delete).
+  - Trazabilidad doble: auditoría de la app + CloudTrail.
+  - Datos personales (Ley N.º 29733): correos y nombres; informar el uso y dar de baja a pedido.
+  - Ojo: si el proyecto llega al límite de gasto y se deja pausado 90 días, AWS borra sus datos.
+
+
+8. COSTOS
+---------
+  Fase 0: US$ 0 adicional. El límite de gasto mínimo es US$ 20/mes: es un tope, no un cobro.
+  Uso esperado: CPU ~US$ 0,10/h; GPU g4dn ~US$ 0,53/h (20 h ~ US$ 10,5) + disco ~US$ 0,20/día.
+  Fase 1: Cognito US$ 0 (hasta 10 000 usuarios/mes) · DynamoDB centavos · S3 ~US$ 0,07 por 1 000
+          fotos · Lambda gratis en este volumen.
+  Dominio nawia-unalm.click (Route 53): ~US$ 3/año a la tarjeta (los créditos no lo cubren),
+  + US$ 0,50/mes de zona DNS.
+
+
+9. ORDEN RECOMENDADO
+--------------------
+  Antes de la feria:
+    1. Límite de gasto (US$ 20) e invitación a las chicas.                          Diego, 10 min
+    2. Fase 0 técnica: SSM, scripts por SSM, guía de 1 página, horario de la feria.  ~medio día
+    3. GPU cuando AWS apruebe la cuota; dominio nawia-unalm cuando se decida.
+  Después de la feria:
+    4. Fase 1 (integraciones 1-9), una por una.                                      ~2 semanas
+    5. Piloto con 2-3 personas reales del laboratorio y validación con placas propias.
+    6. Decidir "advanced features" solo al pasar a producción con varios usuarios.
+
+Criterios para dar la Fase 0 por terminada:
+  - Una de las chicas, desde su celular y sin la PC de Diego, enciende la instancia, usa la app y la
+    apaga.
+  - actualizar.ps1 funciona desde CloudShell sin .pem; el puerto 22 está cerrado.
+  - El límite de gasto está activo y llega el aviso de AWS al acercarse.

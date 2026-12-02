@@ -79,3 +79,9 @@ a{color:inherit}.brand{text-decoration:none;min-width:0}.brand-app{font-size:.83
 .result-page{display:grid;gap:24px;min-width:0}.result-page>.title-row{margin-bottom:0}.result-page>.plate-history{margin-top:0}.result-page>*,.result-page .panel{min-width:0}.result-page details>summary{cursor:pointer;min-height:24px}.result-page details[open]>summary{margin-bottom:15px}.result-page .audit[open]>:not(summary)+*{margin-top:12px}
 
 .access-key{max-width:420px;margin:0 0 20px}
+
+/* Cuentas: nombre y rol en la cabecera; gestion del laboratorio. */
+.account{display:flex;align-items:center;gap:10px;font-size:.85rem}.account b,.account small{display:block;line-height:1.25}.account small{color:#dfecde}.account button{color:#f3d693;text-decoration:underline;padding:8px;font-size:.82rem}
+.member-list{display:grid;gap:0;padding:6px 18px}.member{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(180px,.9fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #d5ddcf}.member:first-child{border-top:0}.member-who b,.member-who small{display:block;overflow-wrap:anywhere}.member-who small{color:var(--quiet)}.member-off{opacity:.6}.member-actions{justify-content:flex-end}
+.secret{background:#fff0c9}.secret code{font-size:1.4rem;font-weight:800;letter-spacing:.06em;user-select:all}.check{display:flex;gap:8px;align-items:center;font-size:.9rem}.check input{width:auto}.role-list{display:grid;gap:10px;list-style:none;padding:0}.role-list b,.role-list small{display:block}.role-list small{color:var(--quiet)}
+@media(max-width:720px){.account{width:100%;justify-content:space-between}.member{grid-template-columns:1fr}.member-actions{justify-content:flex-start}}

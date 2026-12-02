@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Icon } from '../icons.jsx'
 import { fmtDateTime } from '../recent.js'
+import { useProfile } from '../profile.js'
 import { dilutionLabel, ufcText } from '../ufc.js'
 
 const signed = (n) => (n > 0 ? `+${n}` : String(n))
@@ -30,6 +31,7 @@ export function HistoryRow({ item }) {
 }
 
 export default function History() {
+  const { can } = useProfile()
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
 
@@ -45,10 +47,10 @@ export default function History() {
         <div className="pagehead">
           <h1>Historial del laboratorio</h1>
         </div>
-        <div className="row">
+        {can('exportar') && <div className="row">
           <a className="btn btn-primary" href={api.historyXlsxUrl()} download="historial_ufc.xlsx"><Icon name="download" size={20} /> Exportar Excel</a>
           <a className="link small" href={api.historyCsvUrl()} download="historial_ufc.csv" title="Para otros programas; en Excel usa Exportar Excel">CSV</a>
-        </div>
+        </div>}
       </div>
       {error && <p className="alert" role="alert">{error}</p>}
       {!items && !error && <p className="muted">Cargando historial…</p>}

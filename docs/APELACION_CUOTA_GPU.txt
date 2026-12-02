@@ -1,0 +1,31 @@
+TEXTO PARA REABRIR EL CASO DE CUOTA (pegar en inglés en el caso 179615062200361)
+==============================================================================
+Sugerencia: pedir 4 vCPU (una sola g4dn.xlarge) en lugar de 8; es más fácil de aprobar.
+Diego lo envía desde la consola (Soporte > caso > Responder/Reabrir).
+
+---------------------------------------------------------------------------------------
+Hello,
+
+Thank you for reviewing my request. I would like to appeal with a smaller and more specific
+request: 4 vCPUs (a single g4dn.xlarge instance) of "Running On-Demand G and VT instances" in
+US East (Ohio), us-east-2.
+
+Use case: academic project at Universidad Nacional Agraria La Molina (Peru). We built "NawIA",
+a web app that counts bacterial colonies in Petri dish photos using a published computer-vision
+model (Grounding DINO + SAM 2). It runs today on a single m7i-flex.large (CPU), where each photo
+takes about 50 seconds; on a GPU it takes about 4 seconds.
+
+We need the GPU for a public university project fair (demo day) on Friday, December 4, 2026,
+from 8:00 to 14:00 (Lima time), plus about 10-15 hours of testing before and after.
+
+Cost controls already in place:
+- A monthly spend limit is configured on the project.
+- The instance shuts down automatically at 23:00 and after 60 minutes without use.
+- Only one instance, on-demand, started by a schedule for the fair and stopped afterwards.
+- Expected total GPU usage: under 25 hours this month.
+
+We do not need more than one instance. Thank you for reconsidering.
+
+Best regards,
+Diego
+---------------------------------------------------------------------------------------

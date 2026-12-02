@@ -167,6 +167,8 @@ Diagnostico del despliegue:
    - Requiere plan de pago y cuota de instancias G aprobada (pasos en deploy/aws/LEEME.txt).
 
 21. REGION, IP FIJA Y DOMINIO PROPIO
+   - (Aclarado despues: la "organizacion" es la que AWS crea en la nueva experiencia por proyectos;
+     no es un tercero. Ver deploy/aws/LEEME.txt.)
    - La cuenta esta en una AWS Organization cuya politica bloquea us-east-1; en us-east-2 permite
      m7i-flex.large, g4dn.xlarge y g6.xlarge (comprobado con --dry-run, sin crear nada).
    - eliminar.ps1 -Confirmar -SoloInstancia: borra la instancia y conserva IP elastica, grupo y clave
@@ -182,6 +184,65 @@ contra el servidor y una instancia con GPU (requiere cuota).
 
 NOTA: README.md y pwa/README.md no se tocaron y todavia describen /review como "correcciones
 manuales" y el UFC "con el conteo revisado si existe". Donde contradigan, manda este archivo.
+
+QUINTA RONDA (01/12/2026): cuentas con login y roles para la feria (rama feat/cuentas-cognito)
+========================================================================================
+Pedido: en la feria (vie 04/12, 8:00-14:00) nada de claves ni links especiales: cuentas con login y
+cierre de sesion, roles de prueba y una vista simple para gestionar el "laboratorio".
+
+1. DOS MODOS DE INGRESO (variable AUTH_MODE)
+   - "clave" (por defecto): igual que antes. Es el modo de la PC local y el respaldo de emergencia.
+   - "cognito": cada persona entra con su cuenta de Amazon Cognito. La app abre el login de Cognito
+     (en espanol, con PKCE), recibe un ID token y lo entrega a POST /api/session; el servidor verifica
+     la firma (claves publicas de Cognito), el emisor, la app, el vencimiento y lo guarda en una
+     cookie HttpOnly + Secure + SameSite=Lax. Cerrar sesion borra la cookie y la sesion de Cognito.
+   - /health y /session quedan abiertas (para mostrar el login); todo lo demas pide sesion.
+
+2. ROLES Y PERMISOS (grupo de Cognito = rol; un laboratorio: "Laboratorio UNALM")
+   Permiso       admin_lab  especialista  calidad  analista  lector
+   ver               x           x           x        x        x     placas, versiones, historial
+   exportar          x           x           x        x              Excel y CSV
+   auditar           x           x           x                       registro de cambios de la placa
+   analizar          x           x                    x              subir fotos, datos de muestra, UFC
+   revisar                       x                                   revision de especialista
+   administrar       x                                               pestana Laboratorio
+   - Con cuentas, la firma (responsable, revisor) es el nombre de la cuenta: no se puede escribir otro.
+     El registro de cambios guarda tambien quien subio la foto (uploaded_by).
+   - La revision de especialista ya no pide clave: la habilita el rol.
+   - La app oculta lo que el rol no permite (Nueva placa, Guardar UFC, Revision, Exportar, registro).
+
+3. PESTANA "LABORATORIO" (solo admin_lab)
+   - Lista de miembros con rol y estado; crear cuenta (contrasena temporal que se muestra UNA vez y,
+     si se elige, invitacion por correo); cambiar rol; nueva contrasena temporal; desactivar/activar.
+   - Nunca se borra una cuenta. Nadie puede cambiar su propio rol ni desactivarse.
+   - Al cambiar el rol o desactivar a alguien, su sesion abierta deja de valer al instante (se guarda
+     en resultados/sesiones_revocadas.json y sobrevive a un reinicio).
+
+4. AWS (deploy/aws/cuentas.ps1, ya ejecutado el 01/12)
+   - Grupo de usuarios "nawia-cuentas" (plan Essentials, gratis a este tamano), login administrado en
+     https://nawia-unalm.auth.us-east-2.amazoncognito.com, app "nawia-pwa" (sin secreto, PKCE),
+     5 grupos de rol y 5 cuentas de prueba (@nawia.test; contrasenas solo en
+     deploy/aws/cuentas-prueba.txt, ignorado por git).
+   - Rol de IAM "nawia-servidor" en la instancia: gestionar miembros del grupo de usuarios y Session
+     Manager (entrar a la instancia desde la consola, sin SSH ni claves).
+   - EventBridge Scheduler "nawia-feria-encender": enciende la instancia el 04/12/2026 a las 07:30.
+
+5. SERVIDOR (instalar_servidor.sh)
+   - /etc/nawia/cuentas.env (lo escribe cuentas.ps1) se carga en el servicio; sin el, modo clave.
+   - sudo nawia-cuentas si|no: cambia de modo en un comando (respaldo para el viernes).
+   - /etc/nawia/ventanas-encendido: no apaga por inactividad el 04/12 de 07:00 a 14:30.
+   - Caddy atiende el dominio propio y, como respaldo, <ip>.sslip.io.
+
+6. DOMINIO
+   Route 53 rechazo el registro de nawia-unalm.click (sin causa en el mensaje). Se usa
+   https://nawia-unalm.duckdns.org (gratis, apunta a la IP elastica 13.185.77.75).
+
+Pruebas de esta ronda: Python 26 OK en cuentas/servidor/historial (token valido, vencido, de otra
+app, de acceso o de otro emisor; permisos por rol; firma de la cuenta; gestion del laboratorio con
+Cognito simulado; revocacion persistente; modo clave intacto). App 18 OK (PKCE, links de login y
+salida, permisos). En el navegador, local contra el Cognito real: pantalla de login y redireccion al
+login de Cognito en espanol. No probado aun: entrar con una cuenta real y el servidor de AWS con
+cuentas (falta subir la rama).
 
 ANALISIS ANTERIORES
    Se siguen leyendo. Su revision antigua aparece como "revision de una version anterior" y, si su

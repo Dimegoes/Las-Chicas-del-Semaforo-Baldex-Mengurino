@@ -25,7 +25,7 @@ export default function Result() {
   const [search, setSearch] = useSearchParams()
   const selectedNumber = Number(search.get('revision') || 0)
   const [versions, setVersions] = useState([])
-  const { name } = useProfile()
+  const { name, can } = useProfile()
   const health = useHealth()
   const keyRequired = health.specialist_key_required !== false
   const [result, setResult] = useState(null)
@@ -124,7 +124,7 @@ export default function Result() {
   const edge = aiPoints.filter((p) => p.kind === 'edge').length
   return <section className="result-page">
     <div className="between title-row"><div className="pagehead"><p className="small muted">Análisis {id.slice(0, 8)}</p><h1>Resultado del análisis</h1></div>
-      <div className="row"><Link className="secondary" to="/analizar"><Icon name="camera" />Nueva foto</Link><Link className="secondary" to="/historial"><Icon name="list" />Historial</Link></div>
+      <div className="row">{can('analizar') && <Link className="secondary" to="/analizar"><Icon name="camera" />Nueva foto</Link>}<Link className="secondary" to="/historial"><Icon name="list" />Historial</Link></div>
     </div>
     <div className="columns result-columns">
       <div className="stack">
@@ -176,17 +176,19 @@ export default function Result() {
                 <button className="secondary" type="button" onClick={() => setUnlocking(false)} disabled={busy}>Cancelar</button>
               </div>
             </form>
-          ) : <button className="secondary" onClick={startReview}><Icon name="lock" size={18} />Registrar revisión de especialista</button>}
+          ) : can('revisar')
+            ? <button className="secondary" onClick={startReview}><Icon name="lock" size={18} />Registrar revisión de especialista</button>
+            : <p className="small muted">Solo el rol Especialista registra revisiones.</p>}
           {expertError && <p className="alert" role="alert">{expertError}</p>}
         </details>
       </div>
       <UfcCalculator key={`${id}-${selectedNumber}-${version}`} count={selected?.count ?? result.count} specialist={selectedReview} saved={selected?.ufc || (ufc?.review_number === selectedNumber ? ufc : null)} onSave={saveUfc}
-        sample={{ ...sample, responsible: name }} onSampleChange={setSample} saving={busy} />
+        sample={{ ...sample, responsible: name }} onSampleChange={setSample} saving={busy} readOnly={!can('analizar')} />
     </div>
     <div className="panel stack"><label className="field">Versión del conteo<select value={selectedNumber} disabled={editing || busy} onChange={e => setSearch({ revision: e.target.value })}>
       {versions.map(v => <option key={v.review_number} value={v.review_number}>{v.review_number ? `Revisión ${v.review_number} · ${v.reviewer || 'Especialista'}` : 'Original · IA (oficial)'} — {v.count} colonias</option>)}
     </select></label></div>
-    <PlateHistory id={id} version={version} />
+    {can('auditar') && <PlateHistory id={id} version={version} />}
     <Toast toast={toast} onClose={closeToast} />
   </section>
 }

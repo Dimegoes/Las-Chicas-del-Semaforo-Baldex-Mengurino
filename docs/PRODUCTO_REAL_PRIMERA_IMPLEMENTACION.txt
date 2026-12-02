@@ -1,0 +1,164 @@
+ÑawIA — DE LA DEMO AL PRODUCTO REAL PARA UN LABORATORIO
+=======================================================
+Fecha: 01/12/2026. Análisis, NO implementado. Complementa docs/ESCALABILIDAD_Y_SEGURIDAD.txt.
+El orden de trabajo, los roles de AWS (operadoras) y la operación sin la PC de Diego están en
+PLAN_INTEGRACION_AWS_Y_ROLES.txt, que manda si algo difiere.
+AVISO: aquí se propone DynamoDB; la decisión vigente es PostgreSQL (Aurora Serverless v2) por los
+roles por laboratorio y las relaciones. Ver DECISIONES_Y_PLAN_DE_TRABAJO.txt.
+Objetivo: que un laboratorio pueda usar ÑawIA de verdad, sin claves compartidas, con cuentas,
+roles y datos que no se pierdan, desarrollando lo MENOS posible.
+
+
+0. EL NOMBRE DEL LINK: nawia-unalm (decisión pendiente, nada comprado)
+-----------------------------------------------------------------------
+Dentro de AWS (Route 53):
+  - Lo más barato: nawia-unalm.click, a unos US$ 3 al año (precio de agregadores; confirmar en la
+    consola de Route 53 antes de pagar). .com cuesta ~US$ 13-16.
+  - IMPORTANTE: los créditos de AWS NO pagan el registro de dominios (lo excluyen sus términos).
+    Se cobra a la tarjeta: ~US$ 3 (~S/ 11-12), sin reembolso. Desactivar la renovación automática.
+  - Además la "zona DNS" (hosted zone): US$ 0,50 por mes; esta sí puede salir de créditos si los hay.
+  - El usuario nawia-admin hoy NO tiene permiso de dominios: hay que agregarle AmazonRoute53FullAccess
+    y AmazonRoute53DomainsFullAccess (y que la organización no lo bloquee).
+  - Ventaja: todo en AWS; el registro A apunta a la IP elástica y dominio.ps1 hace el resto.
+Fuera de AWS: nawia-unalm.xyz o .site a ~US$ 1 el primer año (Porkbun, Namecheap, Spaceship), o
+gratis nawia-unalm.duckdns.org. Para "lo más barato dentro de AWS": nawia-unalm.click.
+
+
+1. QUÉ FALTA HOY PARA SER UN PRODUCTO (diagnóstico duro)
+--------------------------------------------------------
+  Problema hoy                                   Riesgo real en un laboratorio
+  ---------------------------------------------  ----------------------------------------------------
+  Clave compartida en el link + clave de         Se reenvía por WhatsApp; no se puede quitar el acceso
+  especialista                                   a una sola persona; no se sabe quién hizo qué
+  "Responsable" = nombre escrito al entrar       Cualquiera firma como cualquiera: la auditoría no vale
+  Datos en el disco de UNA instancia             Si se borra la instancia (eliminar.ps1) se pierde todo;
+                                                 no hay respaldo automático
+  Archivos + cadena de huellas en el mismo       Un administrador del servidor podría rehacer la cadena
+  servidor
+  Un análisis a la vez, una sola máquina         Con varios usuarios hay cola; si se cae, no hay servicio
+  Un solo laboratorio                            No se puede vender a otro sin otra instalación
+
+
+2. PRIMERA IMPLEMENTACIÓN REAL (FASE 1): MÍNIMO CÓDIGO, MÁXIMO EFECTO
+---------------------------------------------------------------------
+Idea: se queda TODO lo que ya funciona (la IA, la app, la API, el servidor EC2 con GPU) y se
+cambian solo tres piezas: quién entra (cuentas), dónde se guardan las fotos y dónde se guardan los
+datos y la auditoría.
+
+  Pieza            Hoy                          Fase 1                                   Servicio AWS
+  ---------------  ---------------------------  ---------------------------------------  ----------------
+  Entrar           Clave en el link             Correo + contraseña, cuenta personal     Amazon Cognito
+  Roles            Clave de especialista        Grupos: admin, especialista, analista,   Cognito (grupos)
+                                                lector
+  Firma            Nombre escrito               Nombre y correo de la cuenta (token)     Cognito
+  Fotos            Disco de la instancia        Bucket privado, una "carpeta" por        Amazon S3
+                                                laboratorio y por análisis
+  Datos y          JSON y JSONL en el disco     Tablas: análisis, eventos (auditoría)    Amazon DynamoDB
+  auditoría
+  Servidor         EC2 + Caddy                  Igual (con un rol de IAM, sin claves)    EC2 (igual)
+  Administrar      (no hay)                     La consola de Cognito: crear cuentas y   Consola AWS
+  cuentas                                       asignar grupos. SIN pantalla propia.
+
+Aclaración sobre "guardar en Dynamo las imágenes por carpetas": las IMÁGENES van a S3 (DynamoDB
+no sirve para archivos: máximo 400 KB por registro). DynamoDB guarda los DATOS de cada análisis y la
+ruta de su carpeta en S3. Las "carpetas" de S3 son prefijos:
+    s3://nawia-datos/unalm/A0001/foto_original.jpg
+    s3://nawia-datos/unalm/A0001/foto_conteo.jpg
+    s3://nawia-datos/unalm/A0001/foto_resultado.json
+
+2.1 Cuentas y roles con Amazon Cognito
+  - Un "user pool" con inicio de sesión por correo y contraseña (pantalla de login de AWS, ya hecha:
+    no hay que programar el formulario). MFA obligatorio para admin y especialista.
+  - Grupos = roles: admin, especialista, analista, lector (matriz de permisos en
+    ESCALABILIDAD_Y_SEGURIDAD.txt, parte 5).
+  - Cambios en la app: al abrir, si no hay sesión, redirige al login de Cognito; guarda el token y lo
+    envía en cada llamada (Authorization: Bearer). Se borran la pantalla "¿Cómo te llamas?", el
+    campo de clave de acceso y la clave de especialista.
+  - Cambios en la API: verificar el token (firma de Cognito) y leer sus grupos. Cada ruta exige un
+    grupo: analizar y UFC -> analista/especialista/admin; revisión -> especialista; historial y
+    Excel -> todos; nada borra.
+  - "by", "reviewer" y "responsable" salen del token: la firma ya no se puede inventar.
+  - Las cuentas las crea el admin en la consola de Cognito (cupos manuales en la fase 1).
+
+2.2 Fotos en S3
+  - Bucket privado (sin acceso público), cifrado por defecto, con versionado.
+  - Object Lock en modo "governance" o "compliance" (se activa al crear el bucket): impide borrar o
+    sobrescribir durante el tiempo de retención (ej. 1 año). Esto convierte "nada se borra" en una
+    garantía de AWS, no del código.
+  - La app ve las fotos con enlaces firmados que vencen en minutos (nunca públicos).
+
+2.3 Datos y auditoría en DynamoDB
+  - Tabla "analisis": clave laboratorio + id (A0001); conteo de la IA, muestra, UFC vigente, versiones,
+    huellas SHA-256 de la foto y del resultado, ruta en S3.
+  - Tabla "eventos" (el cambios.jsonl de hoy): clave id del análisis + número de cambio, con la misma
+    cadena de huellas. El rol del servidor SOLO puede AGREGAR (PutItem con condición "no existe"):
+    no tiene permiso de modificar ni borrar. "Solo se agrega" queda garantizado por IAM.
+  - Respaldo continuo (point-in-time recovery) para volver a cualquier segundo de los últimos 35 días.
+  - Excel: se arma leyendo la tabla del laboratorio (para miles de análisis alcanza de sobra).
+
+2.4 Servidor
+  - El mismo EC2 (CPU o GPU) con un "rol de instancia" que solo permite: escribir/leer en su prefijo
+    de S3 y agregar/leer en las tablas. Sin claves guardadas en archivos.
+  - Si se borra la instancia, los datos siguen en S3 y DynamoDB: se crea otra y continúa.
+
+2.5 Cuánto trabajo es (honesto, 1 persona con asistente de IA)
+  Fase 1a  Cuentas con Cognito (login, token, roles en la API, firma real)     2 a 3 días
+  Fase 1b  Fotos en S3 + datos y auditoría en DynamoDB (nueva capa de          3 a 5 días
+           guardado con la misma interfaz que ResultStore) + migración
+  Infra    Plantilla para crear pool, bucket, tablas y rol (CloudFormation)    1 día
+  Pruebas  Automáticas + prueba con 2-3 personas reales del laboratorio        1 a 2 días
+  Total                                                                        ~1,5 a 2 semanas
+  Recomendación: NO antes de la feria. Si se quiere mostrar algo de esto en la feria, solo la
+  Fase 1a (cuentas) es alcanzable y es la que más se nota: adiós a las claves.
+
+2.6 Cuánto cuesta al mes (un laboratorio, uso bajo)
+  Cognito          US$ 0 (gratis hasta 10 000 usuarios activos al mes; no vence)
+  DynamoDB         centavos (pago por uso; un laboratorio escribe miles de registros, no millones)
+  S3               ~US$ 0,07 (1 000 fotos de 3 MB = 3 GB a ~US$ 0,023 por GB)
+  Copias/KMS       US$ 0 con el cifrado por defecto de S3; ~US$ 1/mes si se quiere clave propia (KMS)
+  EC2              lo que ya se paga: CPU ~US$ 0,10/h o GPU ~US$ 0,53/h, solo encendida en uso
+  El costo lo domina el servidor de IA, no las cuentas ni los datos.
+
+
+3. ARQUITECTURA ROBUSTA (FASE 2-3): VARIOS LABORATORIOS
+-------------------------------------------------------
+                       ┌───────────── CloudFront + WAF (nawia-unalm...) ─────────────┐
+                       │  App (PWA) en S3                API (contenedor, Fargate)     │
+                       └──────────────────────────────┬───────────────────────────────┘
+       Cognito (cuentas, grupos, MFA) ── token ──►   API  ──►  DynamoDB (datos, auditoría solo-agregar)
+                                                      │   ──►  S3 + Object Lock + KMS (fotos, resultados)
+                                                      └──►  Cola SQS ──► servidores GPU (EC2, se encienden
+                                                                         solo con fotos en cola; Spot)
+       CloudTrail + CloudWatch (quién hizo qué en la nube, alarmas)   AWS Backup   Budgets (alertas)
+
+  - Multi-laboratorio: cada usuario pertenece a un laboratorio (atributo en Cognito); cada registro y
+    cada prefijo de S3 lleva el laboratorio; la API nunca mezcla datos de laboratorios.
+  - Administrador general y administrador de laboratorio con pantalla propia: cuentas, roles y cupos.
+  - Cola de análisis: varios usuarios a la vez; la app muestra "en cola, posición N".
+  - Anclaje de la auditoría: cada día se guarda la huella final de cada cadena en S3 con Object Lock
+    (ni el administrador puede rehacerla sin que se note).
+  - Reportes PDF por placa o lote, con imagen anotada, versiones y firmas.
+  - Infraestructura como código (CDK o Terraform), ambientes de prueba y producción, despliegue
+    automático desde GitHub.
+
+Riesgos y decisiones a defender:
+  - DynamoDB vs base relacional (PostgreSQL): DynamoDB cuesta casi 0 y no se administra, pero los
+    reportes complejos son más difíciles; si los laboratorios piden muchos cruces, pasar los reportes
+    a una base relacional o a Athena sobre exportaciones.
+  - GPU que se enciende con la cola: el modelo tarda ~15 s en cargar; con poco uso, la primera foto
+    espera más. Alternativa: dejar una GPU encendida en horario de laboratorio.
+  - Dependencia de AWS (lock-in): la IA y la API son portables (Python/Docker); lo atado a AWS es
+    Cognito/DynamoDB/S3, reemplazables con equivalentes.
+  - Datos personales (Ley N.º 29733 de Protección de Datos Personales del Perú): correos y nombres de
+    usuarios; informar su uso y dar de baja cuentas a pedido.
+  - Laboratorios acreditados (ISO/IEC 17025) exigen trazabilidad de registros: la auditoría
+    solo-agregar, las firmas reales y la retención de S3 apuntan justamente a eso.
+
+
+4. QUÉ DECIR SI PREGUNTAN "¿Y ESTO CÓMO SE USARÍA DE VERDAD?"
+-----------------------------------------------------------
+"Hoy es una demo con claves para la feria. El siguiente paso, de una a dos semanas, es que cada
+persona del laboratorio tenga su cuenta con su rol: el analista toma la foto y calcula la UFC, el
+especialista audita y el lector solo descarga reportes. Las fotos quedan en almacenamiento de AWS que
+no permite borrar y cada cambio queda firmado con la cuenta real de quien lo hizo. El costo lo pone
+el servidor de IA; cuentas, datos y fotos cuestan centavos al mes."
