@@ -117,6 +117,11 @@ Contrasenas de las cuentas de prueba: solo en deploy\aws\cuentas-prueba.txt (ign
 Cuentas reales: en la app, pestana Laboratorio (rol admin_lab), o cuentas.ps1 -Admins "correo1,correo2".
 Feria: EventBridge Scheduler "nawia-feria-encender" enciende el 04/12/2026 a las 07:30 (Lima) y el
 servidor no se apaga por inactividad de 07:00 a 14:30 ese dia (/etc/nawia/ventanas-encendido).
+Encender sin AWS: pagina "nawia-encender" (Lambda, URL en deploy\aws\cuentas.json); se entra con la
+cuenta de la app y solo admin_lab enciende. Apagar: pestana Laboratorio de la app.
+Servidor actual (01/12): c7a.2xlarge, 8 nucleos AMD, US$ 0,41/h, ~8,5 s por placa. La cuenta permite
+hasta 8 vCPU (Service Quotas > EC2 > Standard) y 0 de GPU. Para cambiar de tipo: apagar, Acciones >
+Configuracion de la instancia > Cambiar tipo, encender y correr actualizar.ps1 (ajusta los hilos).
 
 RESPALDO ANTES DE BORRAR
 ------------------------

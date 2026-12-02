@@ -105,6 +105,33 @@ permisos finos son:
      activar nada. Se hace en la Fase 1 junto con Cognito (el panel usa las mismas cuentas).
   b) Activar advanced features e IAM Identity Center con un permiso "NawiaOperadora". Irreversible y
      sin límite de gasto: solo para el producto real.
+  HECHO (01/12): opción (a). Página de encendido en Lambda (nawia-encender, URL pública) con las
+  cuentas de la app: solo admin_lab enciende. Apagar: botón en la pestaña Laboratorio. Las
+  invitaciones de AWS quedan como respaldo; nunca se comparte la cuenta raíz ni las claves de
+  nawia-admin.
+
+3.C ROL DE PLATAFORMA (diseño para el producto real; NO se crea para la feria)
+  Dos niveles:
+    Plataforma (equipo ÑawIA): "Administración de la plataforma" (admin_plataforma).
+      - Recibe solicitudes de alta de laboratorios (universidad o empresa, responsable, uso
+        estimado), las aprueba o rechaza.
+      - Asigna plan y recursos: análisis por mes, espacio para fotos, número de miembros, GPU o
+        prioridad en la cola, y tiempo de conservación de los datos.
+      - Nombra al primer admin_lab; suspende o reactiva laboratorios; ve consumo y costo por
+        laboratorio.
+      - NO ve fotos ni resultados: solo métricas. Para soporte, el laboratorio concede acceso
+        temporal y queda registrado. Opcionales: "soporte" (solo lectura temporal) y "facturación".
+    Laboratorio: admin_lab, calidad, especialista, analista, lector (lo que ya existe), dentro de SU
+      laboratorio.
+  Flujo: solicitud -> aprobación con plan (ej. Básico 500 análisis/mes en CPU; Pro 5 000 con GPU)
+    -> se crea el laboratorio e invita al admin_lab -> el admin_lab invita a su equipo -> cada
+    análisis descuenta de la cuota (80 %: aviso; 100 %: bloqueo o cola lenta) -> el laboratorio
+    pide ampliación -> la plataforma la aprueba.
+  Dónde vive: Cognito = identidad y grupo admin_plataforma. PostgreSQL = laboratorios, planes,
+    solicitudes, consumo y membresías (una persona puede estar en dos laboratorios con roles
+    distintos). S3 = fotos con un prefijo por laboratorio. Cada pedido indica el laboratorio activo
+    y la API verifica la membresía y la cuota.
+  Hoy: un solo laboratorio fijo ("Laboratorio UNALM") con roles en grupos de Cognito.
 
 
 4. OPERAR SIN LA PC DE DIEGO (FASE 0)

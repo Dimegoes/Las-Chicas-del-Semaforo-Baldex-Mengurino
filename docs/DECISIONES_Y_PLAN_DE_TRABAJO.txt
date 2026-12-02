@@ -219,14 +219,14 @@ Alcance de la feria ("Fase 1a mínima"):
 
 Estado al 01/12 (noche):
   Hecho:  permisos de nawia-admin (AdministratorAccess), límite de gasto, DuckDNS.
-          Puntos 1 a 6 y 8 programados y probados (Python 26 pruebas de cuentas y servidor; app 18).
-          Creado en AWS con deploy/aws/cuentas.ps1: grupo de usuarios "nawia-cuentas" (login
-          https://nawia-unalm.auth.us-east-2.amazoncognito.com, en español), 5 roles, 5 cuentas de
-          prueba, rol de IAM "nawia-servidor" en la instancia y "nawia-feria-encender"
-          (04/12 07:30 Lima).
-  Falta:  subir la rama al servidor (actualizar.ps1), activar las cuentas allí (cuentas.ps1 con la
-          instancia encendida), dominio.ps1 -Dominio nawia-unalm.duckdns.org, crear las cuentas de
-          las chicas, copia diaria a S3 (punto 7) y el ensayo del jueves.
+          Puntos 1 a 6 y 8, desplegados en https://nawia-unalm.duckdns.org (rama
+          feat/cuentas-cognito): ingreso en la pantalla de ÑawIA (no en la de Cognito), 5 roles,
+          5 cuentas de prueba, cuentas de Majo, Ale, Dayana y Renzo (admin_lab, invitación por
+          correo), pestaña Laboratorio con "Apagar servidor", página de encendido (Lambda),
+          encendido programado 04/12 07:30.
+          Servidor: c7a.2xlarge (8 núcleos, US$ 0,41/h; cuota máxima de la cuenta: 8 vCPU, GPU 0).
+          Placa de 94 colonias en 8,3-8,8 s (antes ~50 s).
+  Falta:  copia diaria a S3 (punto 7), ensayo del jueves y fusionar la rama con la de Baldex.
 
 Calendario:
   Mar 01 (noche)  Diego: permisos (D1), límite de gasto, registrar el dominio en la consola.

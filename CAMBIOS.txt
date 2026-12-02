@@ -192,11 +192,13 @@ cierre de sesion, roles de prueba y una vista simple para gestionar el "laborato
 
 1. DOS MODOS DE INGRESO (variable AUTH_MODE)
    - "clave" (por defecto): igual que antes. Es el modo de la PC local y el respaldo de emergencia.
-   - "cognito": cada persona entra con su cuenta de Amazon Cognito. La app abre el login de Cognito
-     (en espanol, con PKCE), recibe un ID token y lo entrega a POST /api/session; el servidor verifica
-     la firma (claves publicas de Cognito), el emisor, la app, el vencimiento y lo guarda en una
-     cookie HttpOnly + Secure + SameSite=Lax. Cerrar sesion borra la cookie y la sesion de Cognito.
-   - /health y /session quedan abiertas (para mostrar el login); todo lo demas pide sesion.
+   - "cognito": cada persona entra con su cuenta de Amazon Cognito EN LA PANTALLA DE NAWIA (no se
+     sale a la pagina de Cognito): correo y contrasena van por HTTPS a POST /api/session/login, el
+     servidor los pasa a Cognito (no los guarda ni los registra) y recibe un ID token; verifica la
+     firma (claves publicas de Cognito), el emisor, la app y el vencimiento, y lo guarda en una
+     cookie HttpOnly + Secure + SameSite=Lax. Primera vez: la app pide crear contrasena. Olvido:
+     codigo por correo. Cerrar sesion borra la cookie.
+   - /health y /session/... quedan abiertas (para el ingreso); todo lo demas pide sesion.
 
 2. ROLES Y PERMISOS (grupo de Cognito = rol; un laboratorio: "Laboratorio UNALM")
    Permiso       admin_lab  especialista  calidad  analista  lector
@@ -219,8 +221,8 @@ cierre de sesion, roles de prueba y una vista simple para gestionar el "laborato
      en resultados/sesiones_revocadas.json y sobrevive a un reinicio).
 
 4. AWS (deploy/aws/cuentas.ps1, ya ejecutado el 01/12)
-   - Grupo de usuarios "nawia-cuentas" (plan Essentials, gratis a este tamano), login administrado en
-     https://nawia-unalm.auth.us-east-2.amazoncognito.com, app "nawia-pwa" (sin secreto, PKCE),
+   - Grupo de usuarios "nawia-cuentas" (plan Essentials, gratis a este tamano), app "nawia-pwa"
+     (sin secreto; ingreso con USER_PASSWORD_AUTH desde el servidor),
      5 grupos de rol y 5 cuentas de prueba (@nawia.test; contrasenas solo en
      deploy/aws/cuentas-prueba.txt, ignorado por git).
    - Rol de IAM "nawia-servidor" en la instancia: gestionar miembros del grupo de usuarios y Session
@@ -237,12 +239,32 @@ cierre de sesion, roles de prueba y una vista simple para gestionar el "laborato
    Route 53 rechazo el registro de nawia-unalm.click (sin causa en el mensaje). Se usa
    https://nawia-unalm.duckdns.org (gratis, apunta a la IP elastica 13.185.77.75).
 
-Pruebas de esta ronda: Python 26 OK en cuentas/servidor/historial (token valido, vencido, de otra
-app, de acceso o de otro emisor; permisos por rol; firma de la cuenta; gestion del laboratorio con
-Cognito simulado; revocacion persistente; modo clave intacto). App 18 OK (PKCE, links de login y
-salida, permisos). En el navegador, local contra el Cognito real: pantalla de login y redireccion al
-login de Cognito en espanol. No probado aun: entrar con una cuenta real y el servidor de AWS con
-cuentas (falta subir la rama).
+7. ENCENDER Y APAGAR SIN ENTRAR A AWS
+   - Pagina de encendido (Lambda "nawia-encender", URL publica, gratis a este uso): se entra con la
+     cuenta de la app; solo admin_lab enciende; avisa cuando la app esta lista y la abre.
+   - Boton "Apagar servidor ahora" en la pestana Laboratorio (rol de IAM del servidor con permiso
+     de detener SOLO esta instancia).
+   - Las invitaciones de AWS quedan de respaldo; no se comparte la cuenta raiz ni nawia-admin.
+
+8. SERVIDOR MAS POTENTE
+   GPU: cuota 0 (AWS cerro la solicitud). CPU: la cuenta permite hasta 8 vCPU. Se paso de
+   m7i-flex.large a c7a.2xlarge (8 nucleos AMD, US$ 0,41/h): placa de 94 colonias en 8,3-8,8 s
+   (antes ~50 s), mismo conteo.
+
+9. DESPLEGADO (01/12, rama feat/cuentas-cognito del fork)
+   https://nawia-unalm.duckdns.org en modo cuentas, con el modelo cargado. Cuentas de Majo, Ale,
+   Dayana y Renzo como admin_lab (invitacion por correo). Correccion encontrada al desplegar:
+   api.py no pasaba AUTH_MODE a la app (ahora si, con prueba).
+
+Pruebas de esta ronda: Python 71 OK (token valido, vencido, de otra app, de acceso o de otro
+emisor; ingreso, primera contrasena, olvido; permisos por rol; firma de la cuenta; gestion del
+laboratorio y apagado con AWS simulado; pagina de encendido; revocacion persistente; api.py;
+modo clave intacto). App 18 OK. Contra AWS real: Diego entro con la cuenta de prueba de
+administracion; la pantalla de NawIA rechaza una contrasena falsa ("Correo o contrasena
+incorrectos"); la pagina de encendido carga, muestra el estado y rechaza una contrasena falsa;
+https://nawia-unalm.duckdns.org y https://13-185-77-75.sslip.io responden en modo cuentas con
+el modelo listo. No probado por Claude: entrar con cuentas reales en el servidor de AWS, el boton
+Apagar y encender desde la pagina (los prueba el equipo).
 
 ANALISIS ANTERIORES
    Se siguen leyendo. Su revision antigua aparece como "revision de una version anterior" y, si su
