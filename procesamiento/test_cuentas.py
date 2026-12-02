@@ -181,4 +181,20 @@ class KeyModeTests(unittest.TestCase):
                 self.assertEqual(c.get('/health',headers={'X-Clave':'k'}).json()['auth'],{'mode':'clave'})
                 self.assertEqual(c.get('/lab/members',headers={'X-Clave':'k'}).status_code,404)
 
+
+
+class EntryPointTests(unittest.TestCase):
+    def test_api_py_reads_auth_mode_from_environment(self):
+        """api.py (lo que arranca systemd) debe tomar AUTH_MODE y COGNITO_* del entorno."""
+        import importlib,os,sys
+        env={'AUTH_MODE':'cognito','COGNITO_REGION':'us-east-2','COGNITO_USER_POOL_ID':'us-east-2_X','COGNITO_CLIENT_ID':'c','COGNITO_DOMAIN':'d'}
+        old={k:os.environ.get(k) for k in env};os.environ.update(env)
+        try:
+            sys.modules.pop('api',None);api=importlib.import_module('api')
+            self.assertTrue(api.app.state.auth.cognito)
+        finally:
+            for k,v in old.items():
+                if v is None:os.environ.pop(k,None)
+                else:os.environ[k]=v
+            sys.modules.pop('api',None)
 if __name__=='__main__':unittest.main(verbosity=2)
