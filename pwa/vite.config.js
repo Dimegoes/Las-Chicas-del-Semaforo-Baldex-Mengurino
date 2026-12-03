@@ -13,14 +13,14 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['brand/*.png', 'icon-192.png'],
+      includeAssets: ['brand/*.png', 'icon-192.png', 'favicon.ico', 'favicon-32.png', 'apple-touch-icon.png'],
       manifest: {
         name: 'ÑawIA · Conteo de colonias',
         short_name: 'ÑawIA',
         description: 'ÑawIA: conteo de colonias en placas Petri con inteligencia artificial.',
         lang: 'es',
-        theme_color: '#123e28',
-        background_color: '#123e28',
+        theme_color: '#ffffff',
+        background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
         icons: [

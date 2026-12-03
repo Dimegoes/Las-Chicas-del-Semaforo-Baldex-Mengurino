@@ -65,8 +65,7 @@ export default function App() {
       <HealthContext.Provider value={health}>
         <header><div className="bar">
           <NavLink to="/" className="brand" aria-label="ÑawIA, inicio">
-            <img src="/brand/crest.png" alt="Escudo de la UNALM" />
-            <div><b>UNALM <span className="brand-app">ÑawIA</span></b><small>Universidad Nacional Agraria La Molina</small><small>Facultad de Agronomía</small></div>
+            <img src="/brand/nawia-horizontal.png" alt="ÑawIA · Conteo de UFC" />
           </NavLink>
           {(account || (!cognito && (name || pathname !== '/'))) && <nav className="nav" aria-label="Navegación principal">
             <NavLink to="/" end>Inicio</NavLink>
@@ -78,6 +77,7 @@ export default function App() {
             <span><b>{account.name}</b><small>{(account.role_names || []).join(', ')}</small></span>
             <button type="button" onClick={profile.logout}>Cerrar sesión</button>
           </div>}
+          <img className="unalm" src="/brand/crest.png" alt="Universidad Nacional Agraria La Molina" title="Universidad Nacional Agraria La Molina" />
         </div></header>
         <main>
           {health.status === 'denied' && <AccessKeyForm />}

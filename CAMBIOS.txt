@@ -256,6 +256,12 @@ cierre de sesion, roles de prueba y una vista simple para gestionar el "laborato
    Dayana y Renzo como admin_lab (invitacion por correo). Correccion encontrada al desplegar:
    api.py no pasaba AUTH_MODE a la app (ahora si, con prueba).
 
+10. LOGOS E ICONOS (02/12)
+   - Icono de la pestana y de la app instalada: el ojo del logo de NawIA (favicon, apple-touch-icon,
+     iconos 192/512 y adaptable). Se uso el ojo sin texto porque a 32 px el texto no se lee.
+   - Cabecera blanca: logo horizontal de NawIA arriba a la izquierda y escudo de la UNALM arriba a
+     la derecha; en celular, menu debajo. Color de la barra del sistema: blanco.
+
 Pruebas de esta ronda: Python 71 OK (token valido, vencido, de otra app, de acceso o de otro
 emisor; ingreso, primera contrasena, olvido; permisos por rol; firma de la cuenta; gestion del
 laboratorio y apagado con AWS simulado; pagina de encendido; revocacion persistente; api.py;
