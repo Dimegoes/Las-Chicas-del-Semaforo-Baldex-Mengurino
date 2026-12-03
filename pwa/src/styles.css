@@ -86,8 +86,11 @@ a{color:inherit}.brand{text-decoration:none;min-width:0}.brand-app{font-size:.83
 .secret{background:#fff0c9}.secret code{font-size:1.4rem;font-weight:800;letter-spacing:.06em;user-select:all}.check{display:flex;gap:8px;align-items:center;font-size:.9rem}.check input{width:auto}.role-list{display:grid;gap:10px;list-style:none;padding:0}.role-list b,.role-list small{display:block}.role-list small{color:var(--quiet)}
 @media(max-width:720px){.account{width:100%;justify-content:space-between}.member{grid-template-columns:1fr}.member-actions{justify-content:flex-start}}
 
-/* Cabecera clara: logo de ÑawIA a la izquierda y escudo de la UNALM a la derecha. */
-header{background:var(--white);color:var(--ink);border-bottom:3px solid var(--gold)}header button:focus-visible{outline-color:var(--ink)}
-.brand img{height:54px;width:auto;flex:none}.bar{gap:16px}.bar .nav{margin-left:auto}.unalm{height:56px;width:auto;flex:none}
-.nav a{color:var(--ink)}.account small{color:var(--quiet)}.account button{color:var(--ink)}
-@media(max-width:720px){.brand{order:0}.brand img{height:40px}.unalm{order:1;margin-left:auto;height:44px}.bar .nav{order:2;margin-left:0}.account{order:3}}
+/* Identidad institucional compartida por el acceso y las pantallas de trabajo. */
+header{background:var(--ink);color:white;border-bottom:2px solid var(--gold)}
+.bar{width:100%;gap:18px;flex-wrap:wrap}.brand{order:0}.brand img{width:180px;height:60px;object-fit:contain}
+.unalm-brand{order:1;margin-left:auto;display:flex;align-items:center;gap:10px;min-width:0}
+.unalm-brand img{height:52px;width:auto;flex:none}.unalm-brand b{font-size:1rem}.unalm-brand small{display:block;font-size:.67rem;line-height:1.3;color:#f4f8f4}.unalm-brand small:last-child{color:#f1d391}
+.bar .nav{order:2;width:100%;margin-left:0}.nav a{color:inherit}.nav a[aria-current=page]{color:var(--ink)}.account{order:3;margin-left:auto}.account small{color:#dfecde}.account button{color:white}
+@media(max-width:720px){.bar{padding:10px 14px;gap:12px}.brand img{width:132px;height:44px}.unalm-brand{gap:6px}.unalm-brand img{height:40px}.unalm-brand b{font-size:.8rem}.unalm-brand small{font-size:.52rem}.unalm-brand .brand-app{margin-left:5px;padding-left:5px}.bar .nav{margin-top:0}.account{width:100%}}
+@media(max-width:360px){.brand img{width:108px;height:36px}.unalm-brand img{height:34px}.unalm-brand small{font-size:.46rem}}

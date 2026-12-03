@@ -13,20 +13,20 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['brand/*.png', 'icon-192.png', 'favicon.ico', 'favicon-32.png', 'apple-touch-icon.png'],
+      includeAssets: ['brand/*.png', 'nawia-icon-192.png', 'favicon.ico', 'favicon-32.png', 'nawia-apple-touch-icon.png'],
       manifest: {
         name: 'ÑawIA · Conteo de colonias',
         short_name: 'ÑawIA',
         description: 'ÑawIA: conteo de colonias en placas Petri con inteligencia artificial.',
         lang: 'es',
-        theme_color: '#ffffff',
+        theme_color: '#123e28',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'nawia-icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'nawia-icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'nawia-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       // Las fotos y resultados dependen de la API local: nunca se sirven desde la cache.

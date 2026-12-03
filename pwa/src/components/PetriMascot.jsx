@@ -5,6 +5,7 @@ export default function PetriMascot() {
   const ref = useRef(null)
   useEffect(() => {
     const root = ref.current
+    root.innerHTML = svg // Montar una vez: el formulario no debe reemplazar los nodos animados.
     const body = root.querySelector('#petri-cuerpo')
     const stars = [
       { node: root.querySelector('.estrella-arriba'), x: 54, y: 77, phase: Math.PI },
@@ -39,5 +40,5 @@ export default function PetriMascot() {
     return () => { cancelAnimationFrame(frame); reduced.removeEventListener('change', sync); document.removeEventListener('visibilitychange', sync) }
   }, [])
   // SVG fijo extraído del diseño entregado; no contiene texto ni HTML de usuarios.
-  return <div className="mascot" ref={ref} dangerouslySetInnerHTML={{ __html: svg }} />
+  return <div className="mascot" ref={ref} />
 }

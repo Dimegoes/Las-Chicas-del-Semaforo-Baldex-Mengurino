@@ -77,7 +77,10 @@ export default function App() {
             <span><b>{account.name}</b><small>{(account.role_names || []).join(', ')}</small></span>
             <button type="button" onClick={profile.logout}>Cerrar sesión</button>
           </div>}
-          <img className="unalm" src="/brand/crest.png" alt="Universidad Nacional Agraria La Molina" title="Universidad Nacional Agraria La Molina" />
+          <div className="unalm-brand">
+            <img src="/brand/crest.png" alt="Escudo de la UNALM" />
+            <div><b>UNALM <span className="brand-app">ÑawIA</span></b><small>Universidad Nacional Agraria La Molina</small><small>Facultad de Agronomía</small></div>
+          </div>
         </div></header>
         <main>
           {health.status === 'denied' && <AccessKeyForm />}
