@@ -8,5 +8,14 @@ export function storeProfile(name) {
   try { localStorage.setItem(KEY, value) } catch { /* sigue disponible durante esta sesión */ }
   return value
 }
-export const ProfileContext = createContext({ name: '', setName: () => {} })
+
+// Permisos de la cuenta. Sin cuentas (modo clave) todo está permitido, como antes.
+export function permissionCheck(account) {
+  if (!account) return () => true
+  const granted = new Set(account.permissions || [])
+  return (permission) => granted.has(permission)
+}
+
+// name: quien firma (la cuenta o el nombre escrito). account: null en modo clave.
+export const ProfileContext = createContext({ name: '', setName: () => {}, account: null, can: () => true, logout: null })
 export const useProfile = () => useContext(ProfileContext)

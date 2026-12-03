@@ -25,7 +25,7 @@ export default function Result() {
   const [search, setSearch] = useSearchParams()
   const selectedNumber = Number(search.get('revision') || 0)
   const [versions, setVersions] = useState([])
-  const { name } = useProfile()
+  const { name, can } = useProfile()
   const health = useHealth()
   const keyRequired = health.specialist_key_required !== false
   const [result, setResult] = useState(null)
@@ -69,8 +69,8 @@ export default function Result() {
 
   function openEditor() {
     setPoints(selectedReview?.centers || aiPoints); setNote(''); setAskNote(false); setUnlocking(false); setEditing(true)
-    setToast({ title: 'Edición de especialista activada', icon: 'lock', ms: 8000,
-      text: 'Realiza en la placa los ajustes que consideres necesarios y, de preferencia, deja un comentario antes de guardar. El cálculo de UFC utilizará el conteo de esta revisión.' })
+    setToast({ title: 'Edición de especialista activada', icon: 'lock', ms: 7000,
+      text: 'Haz los ajustes necesarios y deja un comentario antes de guardar.' })
     const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     setTimeout(() => plateRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' }), 0)
   }
@@ -102,7 +102,7 @@ export default function Result() {
       const record = await api.review(id, points.map(({ x, y, r, kind }) => ({ x, y, r: r || undefined, kind })), name, note.trim(), expertKey)
       setReview(record); setVersions(v => [...v, { ...record, count: record.reviewed_count }]); setSearch({ revision: String(record.review_number) }); setEditing(false); setVersion((v) => v + 1)
       setToast({ title: `Revisión n.º ${record.review_number} guardada`, kind: 'ok', icon: 'check',
-        text: 'Quedó en el historial de cambios de la placa con tu nombre y la fecha. Puedes abrir esta versión desde el historial.' })
+        text: 'Quedó en el historial de la placa.' })
     } catch (err) { setExpertError(err.message) } finally { setBusy(false) }
   }
 
@@ -124,7 +124,7 @@ export default function Result() {
   const edge = aiPoints.filter((p) => p.kind === 'edge').length
   return <section className="result-page">
     <div className="between title-row"><div className="pagehead"><p className="small muted">Análisis {id.slice(0, 8)}</p><h1>Resultado del análisis</h1></div>
-      <div className="row"><Link className="secondary" to="/analizar"><Icon name="camera" />Nueva foto</Link><Link className="secondary" to="/historial"><Icon name="list" />Historial</Link></div>
+      <div className="row">{can('analizar') && <Link className="secondary" to="/analizar"><Icon name="camera" />Nueva foto</Link>}<Link className="secondary" to="/historial"><Icon name="list" />Historial</Link></div>
     </div>
     <div className="columns result-columns">
       <div className="stack">
@@ -144,7 +144,6 @@ export default function Result() {
 
         <details className="panel audit" aria-labelledby="audit-title">
           <summary id="audit-title">Revisión de especialista</summary>
-          <p className="small muted">Un especialista puede registrar su propio conteo para medir el error de la IA.</p>
           {shownReview
             ? <div className="audit-box">
                 <strong>{auditText(shownReview)}</strong>
@@ -161,7 +160,7 @@ export default function Result() {
               <textarea ref={noteRef} rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy}
                 placeholder="Ej.: 2 colonias pequeñas junto al borde que la IA no marcó; 1 marca sobre un reflejo." />
             </label>
-            {askNote && !note.trim() && <p className="warn small" role="alert">Te recomendamos explicar los cambios en un comentario: ayuda a quien revise después. Si prefieres, puedes guardar sin comentario.</p>}
+            {askNote && !note.trim() && <p className="warn small" role="alert">Agrega un comentario o guarda sin él.</p>}
             <p className="small muted">Revisor: {name}</p>
             <div className="row">
               <button className="primary" onClick={saveReview} disabled={busy}>{busy ? 'Guardando…' : askNote && !note.trim() ? 'Guardar sin comentario' : 'Guardar revisión'}</button>
@@ -177,17 +176,19 @@ export default function Result() {
                 <button className="secondary" type="button" onClick={() => setUnlocking(false)} disabled={busy}>Cancelar</button>
               </div>
             </form>
-          ) : <button className="secondary" onClick={startReview}><Icon name="lock" size={18} />Registrar revisión de especialista</button>}
+          ) : can('revisar')
+            ? <button className="secondary" onClick={startReview}><Icon name="lock" size={18} />Registrar revisión de especialista</button>
+            : <p className="small muted">Solo el rol Especialista registra revisiones.</p>}
           {expertError && <p className="alert" role="alert">{expertError}</p>}
         </details>
       </div>
       <UfcCalculator key={`${id}-${selectedNumber}-${version}`} count={selected?.count ?? result.count} specialist={selectedReview} saved={selected?.ufc || (ufc?.review_number === selectedNumber ? ufc : null)} onSave={saveUfc}
-        sample={{ ...sample, responsible: name }} onSampleChange={setSample} saving={busy} />
+        sample={{ ...sample, responsible: name }} onSampleChange={setSample} saving={busy} readOnly={!can('analizar')} />
     </div>
     <div className="panel stack"><label className="field">Versión del conteo<select value={selectedNumber} disabled={editing || busy} onChange={e => setSearch({ revision: e.target.value })}>
-      {versions.map(v => <option key={v.review_number} value={v.review_number}>{v.review_number ? `Revisión ${v.review_number} · ${v.reviewer || 'Especialista'}` : 'Original · IA'} — {v.count} colonias</option>)}
+      {versions.map(v => <option key={v.review_number} value={v.review_number}>{v.review_number ? `Revisión ${v.review_number} · ${v.reviewer || 'Especialista'}` : 'Original · IA (oficial)'} — {v.count} colonias</option>)}
     </select></label></div>
-    <PlateHistory id={id} version={version} />
+    {can('auditar') && <PlateHistory id={id} version={version} />}
     <Toast toast={toast} onClose={closeToast} />
   </section>
 }

@@ -1,0 +1,76 @@
+ÑawIA — GUÍA PARA LAS CHICAS: MANEJAR EL SERVIDOR EN AWS SIN LA PC DE DIEGO
+==========================================================================
+Fecha: 01/12/2026.
+
+QUÉ SON EN AWS
+--------------
+Diego las invitó por correo al proyecto de AWS. Al aceptar, tienen acceso de ADMINISTRADORAS del
+proyecto: lo mismo que Diego, salvo el límite de gasto y la facturación (eso solo lo maneja él).
+Es mucho poder: con un clic se puede borrar el servidor. Por eso, esta guía dice qué hacer y qué no.
+
+Importante: entrar SIEMPRE en la región "EE. UU. Este (Ohio)" / us-east-2 (arriba a la derecha en
+la consola). En otras regiones no aparece nada o sale "no autorizado".
+
+LO QUE PUEDEN Y DEBEN HACER (SIN ENTRAR A AWS)
+----------------------------------------------
+1. ENCENDER el servidor: abrir la página de encendido (guardarla en favoritos):
+      https://rgznxhp5uxivq6v233chpuntwy0tbouo.lambda-url.us-east-2.on.aws
+   Entrar con su cuenta de la app (rol Administración del laboratorio) > "Encender servidor".
+   La página avisa cuando está listo (2-3 min) y abre la app sola. Esta página siempre funciona,
+   aunque el servidor esté apagado, y no cuesta nada.
+2. Abrir la app: https://nawia-unalm.duckdns.org
+   Respaldo si ese nombre falla: https://13-185-77-75.sslip.io (es el mismo servidor).
+3. APAGAR el servidor (al terminar): en la app, pestaña Laboratorio > "Apagar servidor ahora".
+   (Igual se apaga solo a las 23:00 o tras 60 minutos sin uso.)
+
+RESPALDO: DESDE LA CONSOLA DE AWS (solo si la página de encendido fallara)
+-------------------------------------------------------------------------
+4. Consola web o app móvil "AWS Console" > región Ohio > EC2 > Instancias > "nawia" >
+   Estado de la instancia > Iniciar instancia (o Detener instancia).
+5. Comandos sin PC (opcional): en la consola, el icono de terminal ">_" (CloudShell):
+      git clone https://github.com/renzo022010/Las-Chicas-del-Semaforo-Baldex-Mengurino.git nawia
+      cd nawia
+      pwsh ./deploy/aws/encender.ps1        (enciende y muestra el link)
+      pwsh ./deploy/aws/apagar.ps1          (apaga)
+
+CUENTAS DE LA APP (no son las de AWS)
+-------------------------------------
+- En la app cada persona entra con SU correo y contraseña, en la misma pantalla de ÑawIA. La primera
+  vez usa la contraseña temporal que le llegó por correo (remitente no-reply@verificationemail.com;
+  revisar spam) y la app pide una nueva. Si se olvida: "¿Olvidaste tu contraseña?" (código por correo).
+- Majo, Ale, Dayana y Renzo ya tienen cuenta con el rol Administración del laboratorio.
+- Roles: Administración del laboratorio (gestiona miembros), Especialista (revisa conteos),
+  Analista (analiza fotos y guarda UFC), Calidad (ve historial, registro de cambios y exporta),
+  Lector (solo mira).
+- Quien tenga el rol "Administración del laboratorio" ve la pestaña "Laboratorio": crear cuentas
+  (muestra una contraseña temporal UNA vez), cambiar el rol, dar una contraseña nueva y desactivar o
+  activar. Las cuentas no se borran: se desactivan.
+- Cuentas de prueba (una por rol, para mostrar en la feria): Diego les pasa usuario y contraseña en
+  privado. No publicarlas en grupos ni en la presentación.
+
+LO QUE NO DEBEN HACER (aunque la consola lo permita)
+----------------------------------------------------
+- "Terminar" instancias (borra el servidor y sus datos). Detener sí; terminar NO.
+- Cambiar el tipo de instancia, crear instancias o servicios nuevos (cuestan dinero).
+- Tocar IAM, el dominio, grupos de seguridad, Cognito o EventBridge Scheduler.
+- Liberar la "IP elástica" (cambiaría la dirección de la app).
+- Borrar nada en S3.
+Si algo falla, avisar a Diego antes de intentar arreglarlo.
+
+DÍA DE LA FERIA: VIERNES 04/12/2026
+-----------------------------------
+- El servidor se enciende SOLO a las 7:30 (EventBridge Scheduler) y no se apaga por inactividad
+  entre 7:00 y 14:30. Después rigen las reglas normales (60 min sin uso y 23:00).
+- Si a las 7:50 la app no abre: encenderlo con la página de encendido (paso 1) y avisar a Diego.
+- Si el login de cuentas fallara, se vuelve en un minuto al modo con clave:
+  EC2 > Instancias > "nawia" > Conectar > Session Manager > Conectar, y escribir:
+      sudo nawia-cuentas no        (para volver a cuentas: sudo nawia-cuentas si)
+      sudo nawia-enlaces           (muestra el link con clave)
+
+CUÁNTO CUESTA
+-------------
+El servidor cobra solo mientras está encendido: ~US$ 0,41 por hora (c7a.2xlarge, 8 núcleos; una
+placa tarda ~8,5 s). La feria completa (7,5 h) cuesta ~US$ 3.
+Las cuentas (Cognito), la página de encendido, el encendido programado y DuckDNS no cuestan nada.
+Hay un límite de gasto de US$ 20 al mes: si se llega, AWS pausa el proyecto y Diego debe
+reactivarlo. Por eso: apagar al terminar.

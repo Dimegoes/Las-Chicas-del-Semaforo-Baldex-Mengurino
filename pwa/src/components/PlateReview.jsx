@@ -86,7 +86,7 @@ export default function PlateReview({ imageUrl, size, points, onChange, disabled
   return (
     <div className="review">
       <div className="review-tools">
-        <span className="muted small">{readOnly ? 'Marcas de la IA. Usa el zoom para revisarlas.' : adding ? 'Arrastra desde el centro para dibujar la colonia. Pulsa el botón otra vez para cancelar.' : 'Toca una marca para quitarla o activa Añadir colonia.'}</span>
+        <span className="muted small">{readOnly ? '' : adding ? 'Arrastra desde el centro para dibujar.' : 'Toca una marca para quitarla.'}</span>
         <div className="seg">
           {!readOnly && <button type="button" aria-pressed={adding} disabled={disabled} onClick={() => { cancel(); setAdding(!adding) }}>Añadir colonia</button>}
           {[1, 2, 3].map((z) => (

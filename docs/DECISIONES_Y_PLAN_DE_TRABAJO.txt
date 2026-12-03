@@ -1,0 +1,265 @@
+ÑawIA — DECISIONES PENDIENTES Y LISTA DE TRABAJO
+================================================
+Fecha: 01/12/2026. Nada de esto está implementado. Cada decisión trae mi recomendación (R); si se
+acepta todo lo recomendado, basta con responder "acepto las R" y cambiar solo lo que no convenza.
+Este archivo manda sobre PLAN_INTEGRACION_AWS_Y_ROLES.txt y PRODUCTO_REAL_PRIMERA_IMPLEMENTACION.txt
+en lo que cambie (en particular: base de datos = PostgreSQL, ver D2).
+
+
+PARTE A. DECISIONES
+===================
+
+D1. PERMISOS PARA TERMINAR TODO
+  Opciones:
+    a) Dar AdministratorAccess al usuario IAM nawia-admin mientras se implementa.        (R)
+    b) Activar "advanced features" de AWS.
+    c) Ir pidiendo permisos uno por uno (IAM, Cognito, RDS, S3, Lambda, Route 53...).
+  R = a). Es lo que hace falta para crear roles, base de datos, Cognito, dominio y SSM. NO hace falta
+  b): advanced features no da "más permisos" dentro del proyecto; cambia la organización, es
+  irreversible y quita el límite de gasto. c) es lento y frena cada paso.
+  Cuidado con a): las claves de nawia-admin quedan en la PC con poder total. Al terminar, se
+  desactivan o se reemplazan por permisos acotados. Lo hace Diego en la consola: IAM > Usuarios >
+  nawia-admin > Agregar permisos > AdministratorAccess.
+
+D2. BASE DE DATOS (Diego propuso PostgreSQL: es la mejor opción para roles y relaciones)
+  Por qué PostgreSQL y no DynamoDB: los roles son POR LABORATORIO (una persona puede ser analista en
+  un laboratorio y lectora en otro), con cupos, membresías, placas, versiones, UFC y auditoría que se
+  relacionan entre sí y se cruzan en reportes. Eso es un modelo relacional. DynamoDB obliga a
+  diseñar cada consulta de antemano y complica los reportes. Se corrige lo dicho antes.
+  Opciones de PostgreSQL:
+    a) Aurora Serverless v2 (PostgreSQL) con escala a cero.                              (R)
+       Se pausa sola si no hay conexiones (el servidor apagado = base pausada) y vuelve en ~15 s.
+       Respaldo continuo, cifrado y no depende del servidor EC2 (si se borra la instancia, los
+       datos siguen). Costo: ~US$ 0,06/h mientras el servidor está encendido (0,5 ACU a ~US$ 0,12
+       por ACU-hora, precio a confirmar en Ohio) + ~US$ 0,10/GB-mes de datos; pausada, solo datos.
+    b) RDS PostgreSQL db.t4g.micro: ~US$ 0,016/h = ~US$ 12/mes encendida siempre (se puede
+       detener hasta 7 días; luego AWS la vuelve a encender sola).
+    c) PostgreSQL dentro del mismo EC2: US$ 0, pero queda atado a la instancia (al pasar de CPU a
+       GPU se borraría) salvo disco aparte en la misma zona y copias a S3: más frágil.
+  R = a). Verificar al inicio que el proyecto permite crear Aurora/RDS (las reglas de AWS del
+  proyecto no lo mencionan explícitamente). Si no se permite: b).
+  Acceso a la base: autenticación IAM (sin contraseñas guardadas).
+
+D3. ¿DÓNDE VIVEN LOS ROLES DE LA APP?
+  a) Cognito solo para identidad (quién eres: correo, contraseña, MFA); roles y laboratorios en
+     PostgreSQL (qué puedes hacer y dónde).                                               (R)
+  b) Grupos de Cognito como roles.
+  R = a). Los grupos de Cognito son globales: no permiten "analista en el laboratorio A y lectora en
+  el B" ni cupos por laboratorio. Con PostgreSQL sí, y la auditoría puede referenciar a la persona.
+
+D4. ¿SON CORRECTOS LOS ROLES DE LA APP?
+  Propuestos: admin_general, admin_lab, especialista, analista, lector. Análisis:
+    - admin_general (plataforma): correcto, pero solo hace falta con varios laboratorios. En la
+      Fase 1 lo ejerce Diego directamente.
+    - admin_lab: correcto (cuentas y roles de su laboratorio dentro del cupo).
+    - especialista: correcto (revisiones/auditoría firmadas).
+    - analista: correcto (foto, IA, muestra, UFC).
+    - lector: correcto (ver y descargar).
+  Lo que FALTA en un laboratorio real (decidir):
+    a) Rol "calidad" (auditor interno, típico en laboratorios con ISO/IEC 17025): solo lectura de
+       todo, incluido el historial completo de cambios y la integridad. Sin él, ese permiso queda
+       mezclado en admin_lab.                                                           (R: agregarlo)
+    b) "Liberar" un resultado: hoy un análisis nunca queda "cerrado". En un laboratorio, el
+       especialista aprueba y el resultado pasa a "liberado" (ya no se recalcula; las correcciones
+       crean una versión nueva). Agregaría un estado y un botón.          (R: sí, pero en la Fase 1b)
+  Roles finales recomendados: admin_general, admin_lab, calidad, especialista, analista, lector.
+
+D5. INICIO DE SESIÓN
+  a) Página de login administrada por Cognito, con logo y colores de ÑawIA.               (R)
+  b) Pantalla de login propia dentro de la app (más trabajo, mismo resultado).
+  MFA: obligatorio para admin_general, admin_lab, calidad y especialista; opcional para los demás. (R)
+
+D6. ADMINISTRAR CUENTAS
+  Como los roles viven en PostgreSQL (D3), la consola de Cognito no basta. Opciones:
+    a) Pantalla mínima para admin_lab: invitar por correo, asignar o cambiar rol, desactivar.
+       Nunca borrar.                                                                      (R, ~1 día)
+    b) Hacerlo por scripts (solo Diego).
+
+D7. ALMACENAMIENTO DE FOTOS Y "NADA SE BORRA"
+  S3 privado con versionado y Object Lock:
+    a) Modo "governance" 1 año: nadie borra salvo un administrador con permiso especial.   (R)
+    b) Modo "compliance": nadie puede borrar, ni la raíz, hasta que venza el plazo (irreversible).
+  Auditoría en PostgreSQL: el usuario de la app solo puede INSERTAR en la tabla de eventos (sin
+  UPDATE ni DELETE), con la misma cadena de huellas; cada noche se guarda la huella final en S3 con
+  Object Lock (anclaje).
+
+D8. MODO LOCAL WINDOWS (INICIAR.cmd)
+  a) Mantenerlo como "modo demo sin internet" con las claves actuales, sin cuentas.       (R)
+  b) Eliminarlo: solo la nube.
+  R = a) para no quedarse sin demo si falla internet en la feria; se documenta como no-producto.
+
+D9. VERSIONES Y UFC POR VERSIÓN (cambio de Baldex)
+  Mantener: versión 0 = IA (oficial); cada revisión = versión con su UFC. Con D4b, el resultado
+  liberado es el que vale para el reporte.                                                (R)
+
+D10. GPU, HORARIO Y GASTO
+  - Feria: g4dn.xlarge on-demand (no Spot: puede detenerse sola), encendida por horario. (R)
+  - Límite de gasto del proyecto: US$ 20/mes (el mínimo).                                (R)
+  - Apagado a las 23:00 y por 60 min sin uso: se mantiene.
+
+D11. DOMINIO
+  nawia-unalm.click en Route 53 (~US$ 3/año a la tarjeta + US$ 0,50/mes de zona DNS). Requiere D1.
+  Desactivar la renovación automática.                                (R, cuando confirmen el nombre)
+
+D12. "ADVANCED FEATURES"
+  No ahora. Revisarlo solo al pasar a producción con varios laboratorios (permisos finos para el
+  equipo técnico con IAM Identity Center y Budgets en vez del límite de gasto).            (R)
+
+D13. ALCANCE ANTES DE LA FERIA
+  a) Solo Fase 0 + GPU + dominio (estable, ~1 día).                                       (R)
+  b) Además la Fase 1a (cuentas con Cognito + roles en PostgreSQL), ~4-5 días, con riesgo de
+     llegar a la feria con algo a medio probar.
+  R = a), y la Fase 1 completa justo después. Si la feria está a más de 2 semanas, b) es viable.
+
+D14. FLUJO DE CÓDIGO
+  Cada fase en su rama y PR al repositorio de Baldex; Baldex revisa y fusiona; el servidor se
+  actualiza desde la rama fusionada. Evitar cambios directos en el servidor.               (R)
+
+
+PARTE B. LISTA DE TRABAJO (una vez decidido)
+============================================
+Etiquetas: [F0] antes de la feria · [F1] producto piloto · [Usuario] lo hace Diego en la consola.
+
+B1. DESPLEGAR / CONFIGURAR EN AWS (en este orden)
+  1. [Usuario] Límite de gasto US$ 20 e invitación a las chicas (AWS Settings).
+  2. [Usuario] AdministratorAccess temporal a nawia-admin (D1).
+  3. [F0] Rol "nawia-servidor" (SSM) asociado a la instancia.
+  4. [F0] Documentos SSM para actualizar y mantener encendido; cerrar el puerto 22.
+  5. [F0] Horario de la feria (EventBridge Scheduler).
+  6. [F0] GPU g4dn.xlarge cuando AWS apruebe la cuota (eliminar -SoloInstancia + desplegar).
+  7. [F0] Dominio nawia-unalm.click y dominio.ps1 (D11).
+  8. [F1] Plantilla CloudFormation: VPC/seguridad, Aurora (D2), bucket S3 con Object Lock (D7),
+     Cognito (pool, cliente, login con marca ÑawIA, MFA), roles IAM, CloudTrail.
+  9. [F1] Migración de los análisis actuales y despliegue de la nueva versión.
+  10. [F1] Panel encender/apagar (Lambda) con acceso por rol (reemplaza la consola para las chicas).
+
+B2. IMPLEMENTAR (código nuevo)
+  [F0] actualizar/dominio por SSM (sin SSH ni .pem) · guía de 1 página para las chicas.
+  [F1] Esquema PostgreSQL con migraciones (Alembic):
+         laboratorios, planes/cupos, usuarios (id de Cognito), membresías (usuario-lab-rol),
+         análisis (secuencia A0001 por laboratorio), versiones, muestras, cálculos de UFC,
+         revisiones, eventos (solo insertar, cadena de huellas), anclajes diarios.
+  [F1] Verificación del token de Cognito en la API y permisos por rol y laboratorio en cada ruta.
+  [F1] Login en la app (Cognito) y selector de laboratorio si la persona está en más de uno.
+  [F1] Capa de guardado nueva: PostgreSQL + S3 (enlaces firmados que vencen) con la misma interfaz
+       que hoy, para no tocar la IA ni las pantallas más de lo necesario.
+  [F1] Pantalla mínima de administración de cuentas para admin_lab (D6).
+  [F1] Rol calidad y estado "liberado" del resultado (D4).
+  [F1] Excel desde la base (mismas columnas + laboratorio, versión, estado, firmas).
+  [F1] Pruebas automáticas de permisos: cada rol contra cada ruta (permitido / 403).
+
+B3. CAMBIAR
+  [F1] Firma: by/reviewer/responsable salen de la cuenta (token), no de un nombre escrito.
+  [F1] IDs A0001: de secuencia.sqlite3 a una secuencia por laboratorio en PostgreSQL.
+  [F1] Historial de cambios de la placa: de cambios.jsonl a la tabla de eventos (misma cadena).
+  [F1] Integridad: huellas guardadas en la base + suma de verificación de S3.
+  [F1] instalar_servidor.sh y desplegar.ps1: rol de instancia, conexión a Aurora, sin claves.
+  [F0] actualizar.ps1 y dominio.ps1: de SSH a SSM.
+  Documentos: PLAN_INTEGRACION y PRODUCTO_REAL pasan de DynamoDB a PostgreSQL (D2).
+
+B4. ELIMINAR
+  [F0] Puerto 22 abierto y el uso del archivo .pem para actualizar.
+  [F1] Clave de acceso en el link, campo "Clave de acceso" y clave de especialista (en la nube).
+  [F1] Pantalla "¿Cómo te llamas?" (el nombre sale de la cuenta).
+  [F1] Guardado en archivos JSON/JSONL del servidor (queda solo en el modo local, D8).
+  [F1] /samples y muestras.db (en desarrollo, sin uso; lo reemplaza la base nueva).
+  [F1] recent.js (lista local del navegador, ya sin uso real).
+  [F1] secuencia.sqlite3 (reemplazada por la secuencia de PostgreSQL).
+  Se CONSERVA: la IA, el cálculo de UFC, las versiones, el Excel, el apagado automático y el modo
+  local Windows (D8).
+
+B5. PROBAR Y DOCUMENTAR
+  [F0] Una de las chicas enciende y apaga desde su celular sin la PC de Diego.
+  [F1] Matriz de permisos probada automáticamente; piloto con 2-3 personas del laboratorio.
+  [F1] Restaurar la base a un punto anterior (prueba de respaldo).
+  Notas en texto plano por fase (como CAMBIOS.txt).
+
+
+PARTE C. ESFUERZO Y COSTO
+=========================
+  Fase 0: ~1 día de trabajo. Costo adicional US$ 0 (+ GPU por horas cuando se use).
+  Fase 1: ~2 a 2,5 semanas (sube media semana frente al plan anterior por la pantalla de cuentas,
+          el rol calidad, el estado "liberado" y PostgreSQL en vez de DynamoDB).
+  Costo mensual Fase 1 con uso bajo: Aurora ~US$ 0,06/h solo con el servidor encendido + centavos
+  de almacenamiento; S3 centavos; Cognito US$ 0; dominio ~US$ 3/año. Lo que más cuesta sigue siendo
+  la GPU (~US$ 0,53/h encendida). Tope de seguridad: límite de gasto de US$ 20/mes.
+
+
+PARTE E. PLAN PARA LA FERIA (decidido por Diego el 01/12)
+=========================================================
+Confirmado:
+  - Feria: VIERNES 04/12/2026, de 8:00 a 14:00 (hora de Lima). El servidor debe estar encendido
+    SIEMPRE en ese horario. El resto de horas: pruebas del equipo.
+  - Nombre: nawia-unalm. Se intentó nawia-unalm.click en Route 53, pero AWS rechazó el registro
+    (01/12, 14:56, "We can't finish registering your domain", sin causa). Se usa
+    nawia-unalm.duckdns.org (DuckDNS, gratis, apunta a la IP elástica 13.185.77.75) y como
+    respaldo https://13-185-77-75.sslip.io; el servidor atiende ambos con HTTPS.
+  - En la feria ya NO hay claves ni links especiales: hay CUENTAS con login y cierre de sesión.
+  - Roles de prueba para mostrar, y una vista simple para administrar el "laboratorio" (al que
+    pertenecen las chicas). Nada de pantallas de administración elaboradas.
+
+Alcance de la feria ("Fase 1a mínima"):
+  1. Cuentas con Amazon Cognito: página de login con marca ÑawIA, cierre de sesión.
+  2. Roles como grupos de Cognito, UN laboratorio ("UNALM"): admin_lab, calidad, especialista,
+     analista, lector. Una cuenta de prueba por rol + cuentas de las chicas (admin_lab).
+     (Con un solo laboratorio, los grupos de Cognito alcanzan. Los roles por laboratorio en
+     PostgreSQL llegan después de la feria: D2/D3 siguen siendo el destino.)
+  3. La API verifica el token y aplica los permisos por rol; la firma sale de la cuenta.
+  4. Vista "Laboratorio" para admin_lab: lista de miembros, cambiar rol, crear cuenta (contraseña
+     temporal), desactivar/activar. Nunca borrar.
+  5. La app muestra quién está conectado y su rol, y oculta lo que ese rol no puede hacer.
+  6. Se conserva el modo con claves (variable AUTH_MODE) como respaldo: el modo local de Windows y,
+     si algo falla el viernes, se vuelve al modo claves en un comando.
+  7. Datos: siguen en archivos del servidor (probados) + copia diaria a S3. PostgreSQL y S3 como
+     almacenamiento principal: después de la feria.
+  8. Horario: EventBridge Scheduler enciende el viernes 04/12 a las 7:30 y el apagado por
+     inactividad queda desactivado de 7:30 a 14:30 de ese día; después rigen las reglas normales.
+  9. Dominio nawia-unalm.duckdns.org con HTTPS; GPU si AWS aprueba la cuota a tiempo (si no, CPU,
+     ~1 min por placa).
+
+Estado al 01/12 (noche):
+  Hecho:  permisos de nawia-admin (AdministratorAccess), límite de gasto, DuckDNS.
+          Puntos 1 a 6 y 8, desplegados en https://nawia-unalm.duckdns.org (rama
+          feat/cuentas-cognito): ingreso en la pantalla de ÑawIA (no en la de Cognito), 5 roles,
+          5 cuentas de prueba, cuentas de Majo, Ale, Dayana y Renzo (admin_lab, invitación por
+          correo), pestaña Laboratorio con "Apagar servidor", página de encendido (Lambda),
+          encendido programado 04/12 07:30.
+          Servidor: c7a.2xlarge (8 núcleos, US$ 0,41/h; cuota máxima de la cuenta: 8 vCPU, GPU 0).
+          Placa de 94 colonias en 8,3-8,8 s (antes ~50 s).
+  Falta:  copia diaria a S3 (punto 7), ensayo del jueves y fusionar la rama con la de Baldex.
+
+Calendario:
+  Mar 01 (noche)  Diego: permisos (D1), límite de gasto, registrar el dominio en la consola.
+  Mié 02          Cuentas: Cognito, verificación de token, roles, login/logout, vista Laboratorio,
+                  pruebas automáticas. Modo claves intacto.
+  Jue 03          Despliegue (GPU si hay cuota), dominio, horario de la feria, ensayo completo con
+                  las chicas: cada rol entra, analiza o revisa según su permiso, exporta y sale.
+  Vie 04          7:30 encendido automático; 8:00-14:00 feria.
+
+Dónde viven las imágenes (hoy y en la versión comercial):
+  - Hoy: en el disco del servidor, una carpeta por análisis: foto original (~2,5 MB), foto anotada
+    por la IA (~0,4 MB), máscaras (~0,1 MB) y miniatura. Las REVISIONES NO guardan imágenes: guardan
+    las marcas (posición, radio y tipo de cada colonia añadida o quitada) y la app las dibuja sobre la
+    foto original. Así cada versión ocupa unos KB y nunca se altera la foto.
+  - Comercial: las mismas fotos en S3 (privado, versionado, sin borrado), una carpeta por
+    laboratorio y análisis; las marcas y versiones en PostgreSQL. Si un reporte necesita la imagen de
+    una revisión, se genera al exportar (foto + marcas), sin guardarla.
+
+Diferencia de precio entre "lo más barato" y "la arquitectura final" (uso bajo):
+  Lo más barato (archivos en el servidor + copia a S3)   ~US$ 0 adicional
+  Final (Aurora PostgreSQL + S3 + Cognito)               ~US$ 1 a 3 más al mes (Aurora ~US$ 0,06/h
+                                                          solo con el servidor encendido + datos)
+  Cognito y S3 cuestan prácticamente lo mismo en ambas. La diferencia real NO es el dinero sino el
+  tiempo y el riesgo: por eso la feria va con cuentas y archivos, y PostgreSQL/S3 justo después.
+  Si el proyecto tiene crédito de AWS, todo esto sale del crédito salvo el dominio (~US$ 3).
+
+
+PARTE D. OPINIÓN FRANCA
+=======================
+  - PostgreSQL es la decisión correcta para lo que quieren mostrar (roles por laboratorio,
+    relaciones, reportes, auditoría). Corrijo mi recomendación anterior de DynamoDB.
+  - Lo más valioso para el profesor no es la base de datos: es que cada acción quede firmada por una
+    cuenta real y que nadie pueda borrar. Eso llega con la Fase 1a (Cognito + roles).
+  - No meter la Fase 1 a medias antes de la feria: una demo estable vale más que una demo con
+    cuentas a medio probar. Mostrar la Fase 1 como "lo que sigue", con este plan.
+  - La validación de la IA con placas propias sigue pendiente y es lo que más pesa en lo científico.

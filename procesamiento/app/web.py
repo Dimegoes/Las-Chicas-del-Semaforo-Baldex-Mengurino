@@ -1,11 +1,15 @@
 """Servir la PWA y la API desde un mismo servidor: un solo puerto y un solo link para PC y celulares."""
-import json,secrets
-from urllib.parse import parse_qs
+import json
 from starlette.exceptions import HTTPException
 from starlette.staticfiles import StaticFiles
 
 # Rutas de la API (sin el prefijo /api). Todo lo demas son archivos de la PWA.
-API_PREFIXES=('/health','/analyze','/results','/history','/samples','/ufc','/specialist','/docs','/redoc','/openapi.json')
+API_PREFIXES=('/health','/analyze','/results','/history','/samples','/ufc','/specialist','/session','/lab',
+              '/docs','/redoc','/openapi.json')
+
+def is_api(path):
+    """Ruta de la API: el prefijo completo o seguido de '/'. Asi /laboratorio (pagina de la PWA) no choca con /lab."""
+    return any(path==p or path.startswith(p+'/') for p in API_PREFIXES)
 
 class SPAStaticFiles(StaticFiles):
     """Archivos de la PWA; una ruta desconocida (/resultado/abc) devuelve index.html para que la resuelva React."""
@@ -20,9 +24,11 @@ class SPAStaticFiles(StaticFiles):
 
 class ApiGateway:
     """La PWA llama a /api/...: se quita el prefijo para usar las mismas rutas que /docs y los tests.
-    Con clave, toda ruta de la API exige el encabezado X-Clave o ?clave= (las imagenes no pueden enviar encabezados)."""
-    def __init__(self,app,key=None):
-        self.app=app;self.key=key
+    Toda ruta de la API exige un usuario autorizado (ver app.services.auth.Authenticator): en modo clave el encabezado
+    X-Clave o ?clave= (las imagenes no pueden enviar encabezados); en modo cognito la cookie de sesion o un Bearer.
+    En modo cognito /health y /session quedan abiertas para poder mostrar el login."""
+    def __init__(self,app,auth):
+        self.app=app;self.auth=auth
 
     async def __call__(self,scope,receive,send):
         if scope['type']=='http':
@@ -30,17 +36,11 @@ class ApiGateway:
             if path=='/api' or path.startswith('/api/'):
                 path=path[4:] or '/'
                 scope=dict(scope,path=path,raw_path=path.encode())
-            if self.key and path.startswith(API_PREFIXES) and not self._authorized(scope):
-                body=json.dumps({'detail':'Clave de acceso invalida o ausente'}).encode()
+            if is_api(path) and not self.auth.is_public(path) and self.auth.user(scope) is None:
+                detail='Inicia sesion para continuar' if self.auth.cognito else 'Clave de acceso invalida o ausente'
+                body=json.dumps({'detail':detail}).encode()
                 await send({'type':'http.response.start','status':401,
                             'headers':[(b'content-type',b'application/json'),(b'content-length',str(len(body)).encode())]})
                 await send({'type':'http.response.body','body':body})
                 return
         await self.app(scope,receive,send)
-
-    def _authorized(self,scope):
-        headers=dict(scope.get('headers') or [])
-        supplied=headers.get(b'x-clave',b'').decode('latin-1')
-        if not supplied:
-            supplied=parse_qs(scope.get('query_string',b'').decode('latin-1')).get('clave',[''])[0]
-        return secrets.compare_digest(supplied.encode(),self.key.encode())

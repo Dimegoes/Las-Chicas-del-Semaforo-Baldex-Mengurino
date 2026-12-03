@@ -27,3 +27,5 @@ runtime/
 
 # Clave SSH privada que crea deploy/aws/desplegar.ps1
 deploy/aws/*.pem
+deploy/aws/cuentas-prueba.txt
+deploy/aws/cuentas.json

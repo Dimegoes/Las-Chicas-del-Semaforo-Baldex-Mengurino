@@ -139,14 +139,17 @@ class ResultStore:
             with path.open('rb') as handle:self._digests[key]=hashlib.file_digest(handle,'sha256').hexdigest()
         return self._digests[key]
 
-    def seal(self,analysis_id):
-        """Registra las huellas de la foto y del resultado de la IA justo despues de analizar, y abre el registro de cambios."""
+    def seal(self,analysis_id,uploaded_by=None):
+        """Registra las huellas de la foto y del resultado de la IA justo despues de analizar, y abre el registro de cambios.
+        uploaded_by: cuenta que subio la foto (con cuentas); el conteo sigue firmado por la IA."""
         folder=self.root/analysis_id
         record={'algorithm':'sha256','sealed_at':_now(),'files':{name:self._digest(folder/name) for name in SEALED_FILES}}
         original=self._read(analysis_id,'foto_resultado.json')
         with self._lock:
             (folder/'integridad.json').write_text(json.dumps(record,indent=2),encoding='utf-8')
-            self._append_event(analysis_id,'analisis','IA',{'count':original.get('count'),'sealed':record['files']})
+            data={'count':original.get('count'),'sealed':record['files']}
+            if uploaded_by:data['uploaded_by']=uploaded_by
+            self._append_event(analysis_id,'analisis','IA',data)
         return record
 
     def integrity(self,analysis_id):

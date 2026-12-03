@@ -119,8 +119,158 @@ TERCERA RONDA (30/11/2026): integracion con lo ultimo de Baldex y Excel
    - Probado abriendo el archivo con Excel 16 (es-PE): 24 columnas, fechas y numeros reconocidos,
      filtro y fila congelada activos.
 
+CUARTA RONDA (01/12/2026): despliegue real en AWS (us-east-2)
+-------------------------------------------------------------
+Diagnostico del despliegue:
+   - La instancia instalo bien en 2,5 min y el modelo cargo (CPU). El "error" en el celular era que se
+     abrio la direccion SIN ?clave= y la app no tenia donde escribir la clave de acceso. La clave que
+     se tenia a mano (8 caracteres) era la de ESPECIALISTA, no la de acceso (12 caracteres).
+   - desplegar.ps1 no mostraba el link al final: el AWS CLI fallaba en Windows al leer la consola del
+     servidor por las tildes (error 'charmap'). Corregido con PYTHONUTF8=1 en los scripts.
+   - Se conserva el arreglo hecho a mano en desplegar.ps1 (filtro "Name=is-default,Values=true" con
+     comillas: sin ellas PowerShell lo partia por la coma).
+
+16. CLAVE DE ACCESO EN PANTALLA
+   - Si el servidor pide clave y el navegador no la tiene, aparece arriba un campo "Clave de acceso".
+     Se comprueba con el servidor ("Clave incorrecta." si no sirve), se guarda y la app se recarga.
+
+17. MENOS TEXTO EN LA APP
+   - Fuera las menciones a INICIAR.cmd y al QR en los mensajes (no aplican en AWS).
+   - Mensajes acortados: "Servidor apagado", "Falta la clave de acceso", "Sin conexion con el servidor".
+   - Quitadas explicaciones repetidas: bienvenida, "Nuevo conteo", registro fotografico, historial,
+     revision de especialista, avisos (toast) y pie del calculo de UFC.
+   - Se mantienen: la formula de UFC, el aviso de colonias cerca del borde y el de resultado oficial.
+
+18. REVISION DE LOS CAMBIOS DE BALDEX (46456c5 y 56c6037, 30/11)
+   - Agrego "versiones": el original de la IA (version 0) y cada revision de especialista son versiones,
+     cada una con SU PROPIO calculo de UFC, elegibles en "Version del conteo". El historial y el Excel
+     tienen una fila por version (columna "version").
+   - Compatible con la critica del profesor mientras la version 0 se presente como la oficial: ahora el
+     selector dice "Original · IA (oficial)". Las revisiones no cambian la version 0.
+   - Corregido: su version OCULTABA el historial de la placa si el registro de cambios estaba alterado
+     (justo cuando hay que avisar). Ahora muestra "Registro de cambios alterado desde el cambio n.o X".
+   - Corregida una prueba suya que quedo desactualizada con las versiones (test_hibrido).
+
+19. AHORRO EN AWS
+   - Apagado automatico a las 23:00 (America/Lima) y tras 60 min sin uso (sin contar las consultas
+     automaticas de estado; un analisis en curso cuenta como uso). No se enciende sola.
+   - sudo nawia-mantener-encendido si|no para demos largas. Configuracion en /etc/nawia/apagado.conf.
+   - Nuevos scripts: encender.ps1, apagar.ps1, actualizar.ps1. Region por defecto: us-east-2.
+   - Cada arranque deja el link en la consola de EC2 para que encender.ps1 lo muestre.
+
+20. GPU
+   - desplegar.ps1 -Tipo g4dn.xlarge (o g6.xlarge) usa la imagen oficial de AWS con drivers NVIDIA
+     (Deep Learning Base OSS, Ubuntu 24.04, disco minimo 75 GB). -Spot opcional.
+   - instalar_servidor.sh detecta la GPU (nvidia-smi) e instala la IA con CUDA; espera si apt esta
+     ocupado al arrancar.
+   - contador_hibrido.py: usa float16 en GPUs sin bfloat16 (la T4 de g4dn); bfloat16 en las demas.
+   - Requiere plan de pago y cuota de instancias G aprobada (pasos en deploy/aws/LEEME.txt).
+
+21. REGION, IP FIJA Y DOMINIO PROPIO
+   - (Aclarado despues: la "organizacion" es la que AWS crea en la nueva experiencia por proyectos;
+     no es un tercero. Ver deploy/aws/LEEME.txt.)
+   - La cuenta esta en una AWS Organization cuya politica bloquea us-east-1; en us-east-2 permite
+     m7i-flex.large, g4dn.xlarge y g6.xlarge (comprobado con --dry-run, sin crear nada).
+   - eliminar.ps1 -Confirmar -SoloInstancia: borra la instancia y conserva IP elastica, grupo y clave
+     SSH; desplegar.ps1 reutiliza esa IP. Asi el paso de CPU a GPU no cambia la IP ni el dominio.
+   - Dominio propio: desplegar.ps1 -Dominio nawia.xyz, o en caliente dominio.ps1 -Dominio ... (revisa
+     que el DNS apunte a la IP antes de cambiar). En el servidor: sudo nawia-dominio-propio <dominio>|quitar.
+
+Pruebas de esta ronda: Python 64 OK; app 14 OK; en navegador, campo de clave (incorrecta rechazada,
+correcta guarda y entra) y pantalla de resultado con menos texto; logica del apagado automatico
+simulada (apaga sin uso; no apaga con uso reciente, analisis en curso o "mantener encendido");
+scripts de PowerShell sin errores de sintaxis. NO probado: el apagado real en AWS, actualizar.ps1
+contra el servidor y una instancia con GPU (requiere cuota).
+
 NOTA: README.md y pwa/README.md no se tocaron y todavia describen /review como "correcciones
 manuales" y el UFC "con el conteo revisado si existe". Donde contradigan, manda este archivo.
+
+QUINTA RONDA (01/12/2026): cuentas con login y roles para la feria (rama feat/cuentas-cognito)
+========================================================================================
+Pedido: en la feria (vie 04/12, 8:00-14:00) nada de claves ni links especiales: cuentas con login y
+cierre de sesion, roles de prueba y una vista simple para gestionar el "laboratorio".
+
+1. DOS MODOS DE INGRESO (variable AUTH_MODE)
+   - "clave" (por defecto): igual que antes. Es el modo de la PC local y el respaldo de emergencia.
+   - "cognito": cada persona entra con su cuenta de Amazon Cognito EN LA PANTALLA DE NAWIA (no se
+     sale a la pagina de Cognito): correo y contrasena van por HTTPS a POST /api/session/login, el
+     servidor los pasa a Cognito (no los guarda ni los registra) y recibe un ID token; verifica la
+     firma (claves publicas de Cognito), el emisor, la app y el vencimiento, y lo guarda en una
+     cookie HttpOnly + Secure + SameSite=Lax. Primera vez: la app pide crear contrasena. Olvido:
+     codigo por correo. Cerrar sesion borra la cookie.
+   - /health y /session/... quedan abiertas (para el ingreso); todo lo demas pide sesion.
+
+2. ROLES Y PERMISOS (grupo de Cognito = rol; un laboratorio: "Laboratorio UNALM")
+   Permiso       admin_lab  especialista  calidad  analista  lector
+   ver               x           x           x        x        x     placas, versiones, historial
+   exportar          x           x           x        x              Excel y CSV
+   auditar           x           x           x                       registro de cambios de la placa
+   analizar          x           x                    x              subir fotos, datos de muestra, UFC
+   revisar                       x                                   revision de especialista
+   administrar       x                                               pestana Laboratorio
+   - Con cuentas, la firma (responsable, revisor) es el nombre de la cuenta: no se puede escribir otro.
+     El registro de cambios guarda tambien quien subio la foto (uploaded_by).
+   - La revision de especialista ya no pide clave: la habilita el rol.
+   - La app oculta lo que el rol no permite (Nueva placa, Guardar UFC, Revision, Exportar, registro).
+
+3. PESTANA "LABORATORIO" (solo admin_lab)
+   - Lista de miembros con rol y estado; crear cuenta (contrasena temporal que se muestra UNA vez y,
+     si se elige, invitacion por correo); cambiar rol; nueva contrasena temporal; desactivar/activar.
+   - Nunca se borra una cuenta. Nadie puede cambiar su propio rol ni desactivarse.
+   - Al cambiar el rol o desactivar a alguien, su sesion abierta deja de valer al instante (se guarda
+     en resultados/sesiones_revocadas.json y sobrevive a un reinicio).
+
+4. AWS (deploy/aws/cuentas.ps1, ya ejecutado el 01/12)
+   - Grupo de usuarios "nawia-cuentas" (plan Essentials, gratis a este tamano), app "nawia-pwa"
+     (sin secreto; ingreso con USER_PASSWORD_AUTH desde el servidor),
+     5 grupos de rol y 5 cuentas de prueba (@nawia.test; contrasenas solo en
+     deploy/aws/cuentas-prueba.txt, ignorado por git).
+   - Rol de IAM "nawia-servidor" en la instancia: gestionar miembros del grupo de usuarios y Session
+     Manager (entrar a la instancia desde la consola, sin SSH ni claves).
+   - EventBridge Scheduler "nawia-feria-encender": enciende la instancia el 04/12/2026 a las 07:30.
+
+5. SERVIDOR (instalar_servidor.sh)
+   - /etc/nawia/cuentas.env (lo escribe cuentas.ps1) se carga en el servicio; sin el, modo clave.
+   - sudo nawia-cuentas si|no: cambia de modo en un comando (respaldo para el viernes).
+   - /etc/nawia/ventanas-encendido: no apaga por inactividad el 04/12 de 07:00 a 14:30.
+   - Caddy atiende el dominio propio y, como respaldo, <ip>.sslip.io.
+
+6. DOMINIO
+   Route 53 rechazo el registro de nawia-unalm.click (sin causa en el mensaje). Se usa
+   https://nawia-unalm.duckdns.org (gratis, apunta a la IP elastica 13.185.77.75).
+
+7. ENCENDER Y APAGAR SIN ENTRAR A AWS
+   - Pagina de encendido (Lambda "nawia-encender", URL publica, gratis a este uso): se entra con la
+     cuenta de la app; solo admin_lab enciende; avisa cuando la app esta lista y la abre.
+   - Boton "Apagar servidor ahora" en la pestana Laboratorio (rol de IAM del servidor con permiso
+     de detener SOLO esta instancia).
+   - Las invitaciones de AWS quedan de respaldo; no se comparte la cuenta raiz ni nawia-admin.
+
+8. SERVIDOR MAS POTENTE
+   GPU: cuota 0 (AWS cerro la solicitud). CPU: la cuenta permite hasta 8 vCPU. Se paso de
+   m7i-flex.large a c7a.2xlarge (8 nucleos AMD, US$ 0,41/h): placa de 94 colonias en 8,3-8,8 s
+   (antes ~50 s), mismo conteo.
+
+9. DESPLEGADO (01/12, rama feat/cuentas-cognito del fork)
+   https://nawia-unalm.duckdns.org en modo cuentas, con el modelo cargado. Cuentas de Majo, Ale,
+   Dayana y Renzo como admin_lab (invitacion por correo). Correccion encontrada al desplegar:
+   api.py no pasaba AUTH_MODE a la app (ahora si, con prueba).
+
+10. LOGOS E ICONOS (02/12)
+   - Icono de la pestana y de la app instalada: el ojo del logo de NawIA (favicon, apple-touch-icon,
+     iconos 192/512 y adaptable). Se uso el ojo sin texto porque a 32 px el texto no se lee.
+   - Cabecera blanca: logo horizontal de NawIA arriba a la izquierda y escudo de la UNALM arriba a
+     la derecha; en celular, menu debajo. Color de la barra del sistema: blanco.
+
+Pruebas de esta ronda: Python 71 OK (token valido, vencido, de otra app, de acceso o de otro
+emisor; ingreso, primera contrasena, olvido; permisos por rol; firma de la cuenta; gestion del
+laboratorio y apagado con AWS simulado; pagina de encendido; revocacion persistente; api.py;
+modo clave intacto). App 18 OK. Contra AWS real: Diego entro con la cuenta de prueba de
+administracion; la pantalla de NawIA rechaza una contrasena falsa ("Correo o contrasena
+incorrectos"); la pagina de encendido carga, muestra el estado y rechaza una contrasena falsa;
+https://nawia-unalm.duckdns.org y https://13-185-77-75.sslip.io responden en modo cuentas con
+el modelo listo. No probado por Claude: entrar con cuentas reales en el servidor de AWS, el boton
+Apagar y encender desde la pagina (los prueba el equipo).
 
 ANALISIS ANTERIORES
    Se siguen leyendo. Su revision antigua aparece como "revision de una version anterior" y, si su

@@ -1,6 +1,6 @@
 // Cliente de la API local. La PWA usa: health, analyze, results, la revision de especialista, el calculo de UFC y el historial.
 const BASE = '/api'
-const OFFLINE = 'No hay conexión con el servidor. Inícialo con INICIAR.cmd y vuelve a intentar.'
+const OFFLINE = 'Sin conexión con el servidor.'
 const KEY_STORE = 'ufc-clave'
 
 export class AccessDenied extends Error {}
@@ -19,6 +19,16 @@ function readKey() {
 }
 const key = readKey()
 
+// Clave escrita a mano (si se abrio la direccion sin ?clave=): se comprueba, se guarda y se recarga la app.
+export async function checkAccessKey(k) {
+  const res = await fetch(BASE + '/health', { cache: 'no-store', headers: { 'X-Clave': k } }).catch(() => { throw new Error(OFFLINE) })
+  return res.ok
+}
+export function saveAccessKey(k) {
+  try { localStorage.setItem(KEY_STORE, k) } catch { /* almacenamiento bloqueado */ }
+  window.location.reload()
+}
+
 async function req(path, opts = {}) {
   let res
   try {
@@ -28,16 +38,24 @@ async function req(path, opts = {}) {
   }
   // Vite responde 502/504 cuando la API no esta levantada.
   if (res.status === 502 || res.status === 504) throw new Error(OFFLINE)
-  if (res.status === 401) throw new AccessDenied('Falta la clave de acceso. Abre el link completo (o el QR) que muestra INICIAR.cmd.')
+  if (res.status === 401) {
+    // Sin clave (modo clave) o sesión vencida (modo cuentas): la app vuelve a pedir entrar.
+    let detail = null
+    try { detail = (await res.json()).detail } catch { /* sin cuerpo JSON */ }
+    window.dispatchEvent(new Event('nawia-401'))
+    throw new AccessDenied(typeof detail === 'string' ? detail : 'Falta la clave de acceso o tu sesión terminó.')
+  }
   if (!res.ok) {
     let detail = null
     try { detail = (await res.json()).detail } catch { /* sin cuerpo JSON */ }
     throw new Error(typeof detail === 'string' ? detail : `La API respondió con error ${res.status}.`)
   }
-  return res.json()
+  return res.status === 204 ? null : res.json()
 }
 
 const postJson = (path, body, headers = {}) => req(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+const putJson = (path, body) => req(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const member = (username) => `/lab/members/${encodeURIComponent(username)}`
 const keyQuery = key ? `?clave=${encodeURIComponent(key)}` : ''
 
 // Clave de especialista: la escribe quien revisa y se recuerda solo mientras la pestaña esté abierta.
@@ -52,6 +70,23 @@ const expertHeader = (k) => (k ? { 'X-Clave-Especialista': k } : {})
 
 export const api = {
   health: () => req('/health'),
+  // Cuentas (modo cognito): la sesión vive en una cookie HttpOnly que pone el servidor.
+  session: () => req('/session'),
+  login: (email, password) => postJson('/session/login', { email, password }),
+  newPassword: (email, session, newPassword) => postJson('/session/new-password', { email, session, new_password: newPassword }),
+  forgotPassword: (email) => postJson('/session/forgot', { email }),
+  resetPassword: (email, code, newPassword) => postJson('/session/reset', { email, code, new_password: newPassword }),
+  endSession: () => req('/session', { method: 'DELETE' }),
+  server: () => req('/lab/servidor'),
+  stopServer: () => postJson('/lab/servidor/apagar', {}),
+  lab: {
+    roles: () => req('/lab/roles'),
+    members: () => req('/lab/members'),
+    create: (body) => postJson('/lab/members', body),
+    setRole: (username, role) => putJson(`${member(username)}/role`, { role }),
+    setEnabled: (username, enabled) => putJson(`${member(username)}/enabled`, { enabled }),
+    resetPassword: (username) => postJson(`${member(username)}/password`, {}),
+  },
   analyze: (file, engine = 'auto') => {
     const fd = new FormData()
     fd.append('file', file)

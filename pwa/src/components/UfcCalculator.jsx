@@ -34,7 +34,8 @@ export function formError(form) {
 }
 
 // Cálculo con el conteo y los parámetros de la versión seleccionada.
-export default function UfcCalculator({ count, specialist, saved, onSave, sample, onSampleChange, saving }) {
+// readOnly: el rol puede ver y probar el cálculo, pero no guardarlo.
+export default function UfcCalculator({ count, specialist, saved, onSave, sample, onSampleChange, saving, readOnly = false }) {
   const [form, setForm] = useState(() => formFromRecord(saved))
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -103,7 +104,7 @@ export default function UfcCalculator({ count, specialist, saved, onSave, sample
           </div>
         </div>
       </div>
-      {form.unit === 'g' && <p className="muted small">Para UFC/g, la dilución debe incluir la del homogeneizado inicial (por ejemplo, 10 g en 90 mL = 10⁻¹).</p>}
+      {form.unit === 'g' && <p className="muted small">UFC/g: incluye la dilución del homogeneizado (10 g en 90 mL = 10⁻¹).</p>}
 
       <details className="ufc-more">
         <summary>Rango contable</summary>
@@ -130,11 +131,12 @@ export default function UfcCalculator({ count, specialist, saved, onSave, sample
       {stale && <p className="warn small">El último cálculo guardado usó otro conteo ({saved.count} colonias). Vuelve a guardar para usar el de esta versión.</p>}
       {error && <p className="alert" role="alert">{error}</p>}
 
-      <SampleFields sample={sample} onChange={onSampleChange} responsible={sample.responsible} disabled={busy || saving} />
-      <button type="button" className="btn btn-primary btn-wide" disabled={busy || saving || !!invalid || !validSample(sample) || upToDate} onClick={save}>
-        {busy ? 'Guardando…' : upToDate ? 'Cálculo guardado' : 'Guardar en el historial'}
-      </button>
-      <p className="muted small">Se guarda junto a la foto: conteo, dilución, volumen, resultado y datos de la muestra.</p>
+      <SampleFields sample={sample} onChange={onSampleChange} responsible={sample.responsible} disabled={busy || saving || readOnly} />
+      {readOnly
+        ? <p className="small muted">Tu rol puede consultar el cálculo, pero no guardarlo.</p>
+        : <button type="button" className="btn btn-primary btn-wide" disabled={busy || saving || !!invalid || !validSample(sample) || upToDate} onClick={save}>
+          {busy ? 'Guardando…' : upToDate ? 'Cálculo guardado' : 'Guardar en el historial'}
+        </button>}
     </section>
   )
 }
